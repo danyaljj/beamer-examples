@@ -1,0 +1,107 @@
+% ============================================================
+% Example 2: Classic serif academic theme
+% Palatino body, understated navy accent, section headers.
+% Feels like a math/econ seminar talk.
+% Compile: pdflatex 02-serif-classic.tex  (run twice)
+% ============================================================
+\documentclass[11pt,aspectratio=43]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}          % Palatino text + math
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{amsmath,amsthm,amssymb}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+\definecolor{accent}{RGB}{28,54,92}   % muted navy
+
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{title}{fg=accent}
+\setbeamerfont{frametitle}{series=\bfseries}
+\setbeamertemplate{itemize item}{\color{accent}\textbullet}
+\setbeamertemplate{itemize subitem}{\color{accent}\textendash}
+
+% frametitle with a thin rule underneath
+\setbeamertemplate{frametitle}{%
+  \vspace{0.4em}%
+  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle}\par
+  \vspace{-0.2em}{\color{accent!30}\rule{\textwidth}{0.4pt}}%
+}
+
+% simple centered footer
+\setbeamertemplate{footline}{%
+  \hbox{}\hfill{\color{accent!60}\scriptsize\insertframenumber}\hfill\hbox{}\vspace*{0.4em}%
+}
+
+% A theorem environment, minimal box
+\setbeamertemplate{theorems}[numbered]
+\setbeamercolor{block title}{fg=white,bg=accent}
+\setbeamercolor{block body}{bg=accent!6}
+
+\title{Consistency of the M-Estimator}
+\author{D.~Khashabi}
+\institute{Johns Hopkins University}
+\date{Seminar, \today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\section{Setup}
+\begin{frame}{Setup}
+  Let $Z_1,\dots,Z_n \overset{\text{iid}}{\sim} P$ and define
+  \[
+    M_n(\theta) = \frac1n\sum_{i=1}^n m_\theta(Z_i),
+    \qquad
+    \hat\theta_n = \arg\max_{\theta\in\Theta} M_n(\theta).
+  \]
+  \begin{itemize}
+    \item $\Theta$ compact.
+    \item $\theta \mapsto m_\theta(z)$ upper semicontinuous.
+    \item Dominating envelope integrable.
+  \end{itemize}
+\end{frame}
+
+\section{Main result}
+\begin{frame}{Main result}
+  \begin{theorem}[Consistency]
+    Under the stated assumptions, if $\theta_0$ is the unique maximizer
+    of $\theta\mapsto \mathbb{E}\,m_\theta(Z)$, then
+    \[
+      \hat\theta_n \;\xrightarrow{\;p\;}\; \theta_0.
+    \]
+  \end{theorem}
+  \pause
+  \begin{block}{Proof idea}
+    Uniform law of large numbers $+$ the argmax continuous mapping.
+  \end{block}
+\end{frame}
+
+\section{Numerics}
+\begin{frame}{Numerics}
+  \begin{table}
+    \centering
+    \begin{tabular}{lccc}
+      \toprule
+      $n$ & Bias & SD & RMSE \\
+      \midrule
+      100   & 0.031 & 0.145 & 0.148 \\
+      1{,}000  & 0.009 & 0.046 & 0.047 \\
+      10{,}000 & 0.002 & 0.015 & 0.015 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vfill
+  \centering\footnotesize Errors shrink at the expected $n^{-1/2}$ rate.
+\end{frame}
+
+\end{document}

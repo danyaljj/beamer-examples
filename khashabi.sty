@@ -1,0 +1,131 @@
+% =============================================================================
+% khashabi.sty — minimalist academic Beamer theme
+% Google-Slides/Arial look: royal-blue title accent, charcoal content titles,
+% rounded callouts, colored trajectory nodes, speech bubbles, gray page numbers.
+%
+% Usage:
+%   \documentclass[aspectratio=169]{beamer}
+%   \usepackage{khashabi}
+% Options:
+%   [nopagenumber]  — hide the bottom-right page number
+%   [logo=path]     — image drawn under the author on the title slide
+% Provides: \source, \citenote, environments callout / bubble,
+%           tikz styles junk/tblue/tred/tgreen/sumsq/tarr/finalbox/finalboxok.
+% =============================================================================
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{khashabi}[2026/08/21 Khashabi minimalist Beamer theme]
+
+\RequirePackage{pgfopts}
+\newif\ifkh@pagenumber \kh@pagenumbertrue
+\def\kh@logo{}
+\pgfkeys{/kh/.cd,
+  nopagenumber/.style={\kh@pagenumberfalse},
+  logo/.store in=\kh@logo}
+\ProcessPgfOptions{/kh}
+
+% ---- Fonts: Arial-like sans everywhere, serif math ----
+\RequirePackage[T1]{fontenc}
+\RequirePackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usefonttheme[onlymath]{serif}
+\RequirePackage{microtype}
+\RequirePackage{pifont}
+
+\RequirePackage{tikz}
+\usetikzlibrary{shapes.arrows,shapes.symbols,arrows.meta,positioning,fit,backgrounds}
+\RequirePackage[most]{tcolorbox}
+
+% ---- Palette ----
+\definecolor{jhublue}{RGB}{26,75,158}
+\definecolor{charcoal}{RGB}{60,64,72}
+\definecolor{accentgreen}{RGB}{30,139,63}
+\definecolor{firebrick}{RGB}{201,52,45}
+\definecolor{boxgray}{RGB}{238,239,241}
+\definecolor{boxgrayline}{RGB}{205,208,214}
+\definecolor{cream}{RGB}{255,242,204}
+\definecolor{creamline}{RGB}{230,167,0}
+\definecolor{softarrow}{RGB}{169,182,222}
+\definecolor{pagegray}{RGB}{150,153,158}
+\definecolor{bubbleblue}{RGB}{232,238,251}
+\definecolor{bubblegreen}{RGB}{233,246,236}
+\definecolor{barblue}{RGB}{63,120,196}
+\definecolor{barorange}{RGB}{237,125,49}
+\definecolor{bargreen}{RGB}{51,160,74}
+
+% ---- Theme: strip chrome ----
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=charcoal}
+\setbeamercolor{structure}{fg=jhublue}
+\setbeamercolor{itemize/enumerate body}{fg=charcoal}
+\setbeamercolor{itemize/enumerate subbody}{fg=charcoal}
+\setbeamertemplate{itemize item}{\textbullet}
+\setbeamertemplate{itemize subitem}{\textendash}
+\setbeamertemplate{enumerate items}[default]
+
+% content title: charcoal, large, regular weight, centered
+\setbeamerfont{frametitle}{size=\LARGE,series=\mdseries}
+\setbeamercolor{frametitle}{fg=charcoal}
+\setbeamertemplate{frametitle}{%
+  \vspace{0.12em}%
+  \begin{center}\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle\end{center}%
+  \vspace{-0.45em}}
+
+% bottom-right page number (unless disabled)
+\ifkh@pagenumber
+  \setbeamertemplate{footline}{%
+    \hfill{\color{pagegray}\scriptsize\insertframenumber}\hspace*{1.1em}\vspace*{0.6em}}
+\else
+  \setbeamertemplate{footline}{}
+\fi
+
+% title page: bold blue title, gray author + institute, optional logo
+\setbeamerfont{title}{size=\Huge,series=\bfseries}
+\setbeamercolor{title}{fg=jhublue}
+\setbeamercolor{author}{fg=charcoal}
+\setbeamertemplate{title page}{%
+  \centering\vfill
+  {\usebeamerfont{title}\usebeamercolor[fg]{title}\inserttitle\par}
+  \vspace{2.4em}
+  {\normalsize\usebeamercolor[fg]{author}\insertauthor\par}
+  \vspace{0.5em}
+  {\small\color{charcoal}\insertinstitute\par}
+  \ifx\kh@logo\empty\else\vspace{0.9em}\includegraphics[height=1.1cm]{\kh@logo}\par\fi
+  \vfill}
+
+% ---- Reusable helpers ----
+\newcommand{\source}[1]{\begin{tikzpicture}[remember picture,overlay]
+  \node[anchor=north east,text=pagegray,font=\small] at ([shift={(-0.9em,-0.7em)}]current page.north east) {#1};\end{tikzpicture}}
+\newcommand{\citenote}[1]{\begin{tikzpicture}[remember picture,overlay]
+  \node[anchor=south,text=pagegray,font=\scriptsize] at ([yshift=-0.05em]current page.south) {#1};\end{tikzpicture}}
+
+\newtcolorbox{callout}[1][]{colback=boxgray,colframe=boxgrayline,boxrule=0.4pt,
+  arc=6pt,left=10pt,right=10pt,top=7pt,bottom=7pt,#1}
+\newtcolorbox{bubble}[1][bubbleblue]{enhanced,colback=#1,colframe=#1!70!black!30,
+  boxrule=0.5pt,arc=10pt,left=9pt,right=9pt,top=7pt,bottom=7pt,drop shadow={black!12}}
+
+\tikzset{
+  tnode/.style={circle,minimum size=5.5mm,inner sep=0pt,draw=none},
+  junk/.style={tnode,fill=boxgray,draw=boxgrayline},
+  tblue/.style={tnode,fill=jhublue},
+  tred/.style={tnode,fill=firebrick},
+  tgreen/.style={tnode,fill=accentgreen},
+  sumsq/.style={rounded corners=1.5pt,fill=cream,draw=creamline,line width=0.8pt,
+    minimum size=5mm,inner sep=2pt,font=\scriptsize\bfseries,text=charcoal},
+  tarr/.style={-{Stealth[length=2mm]},gray,line width=1pt},
+  finalbox/.style={rounded corners=3pt,draw=firebrick!60,fill=firebrick!6,
+    font=\small,inner sep=4pt,text=charcoal},
+  finalboxok/.style={rounded corners=3pt,draw=accentgreen!60,fill=accentgreen!8,
+    font=\small,inner sep=4pt,text=charcoal}}
+
+% external figure with attribution; graceful if the file is missing.
+% \extfig[width]{path}{credit line}
+\newcommand{\extfig}[3][0.8\linewidth]{%
+  \IfFileExists{#2}{%
+    \begin{center}\includegraphics[width=#1]{#2}\\[3pt]
+      {\scriptsize\color{pagegray}#3}\end{center}}%
+  {\begin{center}\setlength{\fboxsep}{12pt}%
+    \fcolorbox{boxgrayline}{boxgray}{\parbox{#1}{\centering\scriptsize\color{pagegray}%
+      [\,figure slot --- place \texttt{\detokenize{#2}}\,]\\[4pt]#3}}\end{center}}}
+
+\endinput

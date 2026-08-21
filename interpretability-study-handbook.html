@@ -1,0 +1,2157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interpretability Study Handbook</title>
+<script>
+window.MathJax = {
+  tex: {
+    inlineMath: [['\\(', '\\)']],
+    displayMath: [['\\[', '\\]']],
+    processEscapes: true
+  },
+  svg: {fontCache: 'global'}
+};
+</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+:root{--bg:#fff;--fg:#171717;--muted:#666;--border:#ddd;--soft:#f7f7f7;--code:#f2f2f2;--link:#174ea6}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#aaa;--border:#333;--soft:#181818;--code:#1d1d1d;--link:#8ab4f8}}
+*{box-sizing:border-box} html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.62}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;overflow:auto;padding:24px 18px;background:var(--soft);border-right:1px solid var(--border)}
+aside h2{margin-top:0;font-size:.9rem;text-transform:uppercase;letter-spacing:.06em}
+aside a{display:block;color:var(--fg);text-decoration:none;font-size:.86rem;padding:4px 0}
+aside a:hover,a{color:var(--link)}
+main{width:min(980px,calc(100vw - 340px));padding:46px 58px 100px}
+h1,h2,h3,h4{line-height:1.22;scroll-margin-top:18px}
+h1{font-size:2.3rem;border-bottom:2px solid var(--fg);padding-bottom:14px}
+h2{margin-top:2.5em;border-top:1px solid var(--border);padding-top:1.15em}
+code{background:var(--code);padding:.1em .3em;border-radius:4px;font-size:.92em}
+pre{background:var(--code);padding:16px;border:1px solid var(--border);border-radius:8px;overflow-x:auto}
+pre code{padding:0;background:transparent}
+blockquote{margin-left:0;padding:10px 18px;border-left:4px solid var(--border);background:var(--soft)}
+table{width:100%;border-collapse:collapse;margin:1.2em 0}
+th,td{border:1px solid var(--border);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+details{margin:.65em 0 1.1em;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--soft)}
+summary{cursor:pointer;font-weight:650}
+.math.display{overflow-x:auto;padding:.3em 0}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+button{border:1px solid var(--border);background:var(--soft);color:var(--fg);border-radius:7px;padding:8px 11px;cursor:pointer}
+.note{color:var(--muted);font-size:.9rem}
+@media(max-width:900px){.layout{display:block}aside{position:static;width:100%;height:auto;max-height:300px;border-right:0;border-bottom:1px solid var(--border)}main{width:100%;padding:28px 20px 80px}}
+@media print{aside,.actions,.note{display:none}main{width:100%;padding:0}details{break-inside:avoid}details>*{display:block!important}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside><h2>Contents</h2><nav id="toc"></nav></aside>
+<main>
+<div class="actions">
+<button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Show all answers</button>
+<button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Hide all answers</button>
+<button onclick="window.print()">Print / Save PDF</button>
+</div>
+<p class="note">Math is protected before Markdown conversion, then rendered by MathJax.</p>
+<h1>Interpretability Study Handbook</h1>
+<p><strong>Purpose:</strong> a study guide for the core concepts, methods, and derivations of mechanistic interpretability.<br />
+<strong>Last updated:</strong> August 2026.</p>
+<p>This guide is organized around a recurring standard:</p>
+<blockquote>
+<p><strong>What exactly does the method establish, what does it not establish, and what experiment would turn the claim into stronger causal evidence?</strong></p>
+</blockquote>
+<hr />
+<h2>0. A hierarchy of interpretability evidence</h2>
+<p>A useful mental hierarchy is:</p>
+<ol>
+<li><strong>Observation:</strong> a unit or direction activates on examples with property <span class="math inline">\(C\)</span>.</li>
+<li><strong>Decodability:</strong> a probe can recover <span class="math inline">\(C\)</span> from activations.</li>
+<li><strong>Localization:</strong> a component or feature is especially associated with behavior <span class="math inline">\(B\)</span>.</li>
+<li><strong>Intervention:</strong> modifying that component changes <span class="math inline">\(B\)</span>.</li>
+<li><strong>Path-level causality:</strong> the effect travels through the downstream components predicted by your hypothesis.</li>
+<li><strong>Mechanistic explanation:</strong> a compact causal account predicts behavior across inputs, interventions, and distribution shifts.</li>
+</ol>
+<p>These are not interchangeable.</p>
+<p>A feature being readable is not the same thing as the model using it.<br />
+A component being necessary is not necessarily sufficient.<br />
+A component having a direct logit effect does not measure its total downstream causal effect.</p>
+<hr />
+<h1>1. Transformer computation: notation you should be able to derive from scratch</h1>
+<p>Let:</p>
+<ul>
+<li><span class="math inline">\(T\)</span>: sequence length</li>
+<li><span class="math inline">\(d_{\text{model}}\)</span>: residual-stream width</li>
+<li><span class="math inline">\(d_h\)</span>: per-head dimension</li>
+<li><span class="math inline">\(L\)</span>: number of transformer layers</li>
+<li><span class="math inline">\(x_{\ell,t}\in\mathbb{R}^{d_{\text{model}}}\)</span>: residual stream at layer <span class="math inline">\(\ell\)</span>, position <span class="math inline">\(t\)</span></li>
+</ul>
+<p>For simplicity, many equations below suppress LayerNorm/RMSNorm. Whenever you do this, state it explicitly.</p>
+<h2>1.1 Residual-stream update</h2>
+<p>For a pre-norm transformer block:</p>
+<p><div class="math display">\[
+r'_{\ell} = r_{\ell} + \operatorname{Attn}_{\ell}(\operatorname{Norm}(r_{\ell}))
+\]</div></p>
+<p><div class="math display">\[
+r_{\ell+1} = r'_{\ell} + \operatorname{MLP}_{\ell}(\operatorname{Norm}(r'_{\ell}))
+\]</div></p>
+<p>The key interpretability perspective is:</p>
+<blockquote>
+<p>The residual stream is a shared communication channel. Components read from it and write vectors back to it.</p>
+</blockquote>
+<p>Because these writes are additive, we can often decompose the final residual stream into contributions from embeddings, attention heads, and MLPs.</p>
+<hr />
+<h2>1.2 Attention precisely</h2>
+<p>For one attention head <span class="math inline">\(h\)</span>, let the normalized residual matrix be</p>
+<p><div class="math display">\[
+X\in\mathbb{R}^{T\times d_{\text{model}}}.
+\]</div></p>
+<p>Then</p>
+<p><div class="math display">\[
+Q = XW_Q,\qquad
+K = XW_K,\qquad
+V = XW_V
+\]</div></p>
+<p>where</p>
+<p><div class="math display">\[
+W_Q,W_K,W_V\in\mathbb{R}^{d_{\text{model}}\times d_h}.
+\]</div></p>
+<p>The pre-softmax attention scores are</p>
+<p><div class="math display">\[
+S = \frac{QK^\top}{\sqrt{d_h}} + M,
+\]</div></p>
+<p>where <span class="math inline">\(M\)</span> is the causal mask.</p>
+<p>The attention pattern is</p>
+<p><div class="math display">\[
+A = \operatorname{softmax}_{\text{row}}(S).
+\]</div></p>
+<p>The head output is</p>
+<p><div class="math display">\[
+H = AVW_O,
+\]</div></p>
+<p>with</p>
+<p><div class="math display">\[
+W_O\in\mathbb{R}^{d_h\times d_{\text{model}}}.
+\]</div></p>
+<h3>QK versus OV circuit</h3>
+<p>A very useful factorization is:</p>
+<p><div class="math display">\[
+W_{QK}=W_QW_K^\top
+\]</div></p>
+<p>and</p>
+<p><div class="math display">\[
+W_{OV}=W_VW_O.
+\]</div></p>
+<p>Conceptually:</p>
+<ul>
+<li><strong>QK circuit:</strong> determines <strong>where</strong> information is read from.</li>
+<li><strong>OV circuit:</strong> determines <strong>what</strong> is written after reading from that location.</li>
+</ul>
+<h3>Common trap</h3>
+<p>An attention heatmap only visualizes <span class="math inline">\(A\)</span>.</p>
+<p>It says nothing by itself about:</p>
+<ul>
+<li>the magnitude of <span class="math inline">\(VW_O\)</span>;</li>
+<li>the direction written to the residual stream;</li>
+<li>whether downstream components use that write;</li>
+<li>the counterfactual effect of removing the head.</li>
+</ul>
+<p>Thus:</p>
+<blockquote>
+<p><strong>High attention weight is not equivalent to causal importance.</strong></p>
+</blockquote>
+<hr />
+<h2>1.3 MLPs</h2>
+<p>A simple MLP block is</p>
+<p><div class="math display">\[
+\operatorname{MLP}(x)
+=
+W_{\text{out}}\,
+\phi(W_{\text{in}}x+b_{\text{in}})
++b_{\text{out}}.
+\]</div></p>
+<p>Depending on architecture, gated MLPs may instead use terms such as</p>
+<p><div class="math display">\[
+\operatorname{MLP}(x)
+=
+W_{\text{down}}
+\left[
+\operatorname{SiLU}(W_{\text{gate}}x)
+\odot
+(W_{\text{up}}x)
+\right].
+\]</div></p>
+<p>Interpretability questions include:</p>
+<ul>
+<li>What features trigger the MLP?</li>
+<li>What directions does it write?</li>
+<li>Which later components read those writes?</li>
+<li>Is the computation localized to individual neurons, or distributed across features in superposition?</li>
+</ul>
+<hr />
+<h2>1.4 Unembedding and token probabilities</h2>
+<p>Let the final residual state at position <span class="math inline">\(t\)</span> be <span class="math inline">\(r_{L,t}\)</span>.</p>
+<p>After final normalization:</p>
+<p><div class="math display">\[
+z_t = W_U\operatorname{Norm}(r_{L,t}) + b_U
+\]</div></p>
+<p>where</p>
+<p><div class="math display">\[
+W_U\in\mathbb{R}^{|\mathcal V|\times d_{\text{model}}}.
+\]</div></p>
+<p>The probability of token <span class="math inline">\(v\)</span> is</p>
+<p><div class="math display">\[
+p(v\mid x_{\le t})
+=
+\frac{\exp(z_{t,v})}
+{\sum_{u\in\mathcal V}\exp(z_{t,u})}.
+\]</div></p>
+<p>For mechanistic work, logits and logit differences are often preferable to probabilities because softmax introduces competition among all vocabulary items.</p>
+<hr />
+<h1>2. Logit differences and attribution</h1>
+<p>Suppose a task has a correct token <span class="math inline">\(y^+\)</span> and a contrast token <span class="math inline">\(y^-\)</span>.</p>
+<p>Define the logit-difference direction</p>
+<p><div class="math display">\[
+d = W_U[y^+] - W_U[y^-].
+\]</div></p>
+<p>Ignoring normalization complications, the model's logit difference is approximately</p>
+<p><div class="math display">\[
+\Delta z
+=
+\langle r_{L,t},d\rangle.
+\]</div></p>
+<p>If the residual stream decomposes additively,</p>
+<p><div class="math display">\[
+r_{L,t}
+=
+r_{\text{embed},t}
++
+\sum_i c_i,
+\]</div></p>
+<p>then</p>
+<p><div class="math display">\[
+\Delta z
+=
+\langle r_{\text{embed},t},d\rangle
++
+\sum_i \langle c_i,d\rangle.
+\]</div></p>
+<p>This motivates <strong>direct logit attribution (DLA)</strong>.</p>
+<p>For component <span class="math inline">\(i\)</span>,</p>
+<p><div class="math display">\[
+\operatorname{DLA}_i
+=
+\langle c_i,d\rangle.
+\]</div></p>
+<h2>What DLA establishes</h2>
+<p>It estimates a component's <strong>direct write in the output-relevant direction</strong>.</p>
+<h2>What it does not establish</h2>
+<p>It does not measure all downstream causal effects.</p>
+<p>A component may write a vector with near-zero direct projection onto <span class="math inline">\(d\)</span>, but a later component may read that vector and transform it into a large answer-relevant contribution.</p>
+<hr />
+<h1>3. Features, neurons, polysemanticity, and superposition</h1>
+<h2>3.1 Neuron versus feature</h2>
+<p>A <strong>neuron</strong> is an architectural coordinate.</p>
+<p>A <strong>feature</strong> is a functionally meaningful direction or latent variable in activation space.</p>
+<p>These need not coincide.</p>
+<p>A neuron may be polysemantic.<br />
+A feature may be distributed across many neurons.</p>
+<hr />
+<h2>3.2 Polysemanticity</h2>
+<p>A unit is polysemantic if it participates in multiple semantically unrelated phenomena.</p>
+<p>A naive neuron interpretation might say:</p>
+<blockquote>
+<p>&quot;Neuron 1532 represents legal contracts.&quot;</p>
+</blockquote>
+<p>But if the neuron also activates for DNA strings and Korean text, that description is incomplete.</p>
+<p>This motivates searching for interpretable <strong>directions</strong> rather than assuming architecture-aligned coordinates are the correct ontology.</p>
+<hr />
+<h2>3.3 Superposition</h2>
+<p>The superposition hypothesis proposes that networks can encode more features than they have representational dimensions when features are sufficiently sparse.</p>
+<p>Suppose latent features are</p>
+<p><div class="math display">\[
+f\in\mathbb{R}^m
+\]</div></p>
+<p>with <span class="math inline">\(m&gt;d_{\text{model}}\)</span>, but only a small number are nonzero for any example.</p>
+<p>The model can approximately embed them through</p>
+<p><div class="math display">\[
+x = Df,
+\qquad
+D\in\mathbb{R}^{d_{\text{model}}\times m}.
+\]</div></p>
+<p>Because <span class="math inline">\(m&gt;d_{\text{model}}\)</span>, the columns of <span class="math inline">\(D\)</span> cannot all be orthogonal.</p>
+<p>The benefit is compression.<br />
+The cost is interference.</p>
+<p>A simplified decoder gives</p>
+<p><div class="math display">\[
+\hat f = D^\top x = D^\top D f.
+\]</div></p>
+<p>If <span class="math inline">\(D^\top D\neq I\)</span>, other active features create cross-terms.</p>
+<p>Sparse activation makes those collisions more manageable.</p>
+<h3>Why this matters</h3>
+<p>If semantic variables live in non-orthogonal directions, individual-neuron inspection may systematically mix unrelated features.</p>
+<p><strong>Primary reference:</strong><br />
+https://transformer-circuits.pub/2022/toy_model/index.html</p>
+<hr />
+<h1>4. Linear probes</h1>
+<p>Given activation <span class="math inline">\(h\in\mathbb{R}^{d}\)</span>, a linear binary probe is</p>
+<p><div class="math display">\[
+\hat y = \sigma(w^\top h+b).
+\]</div></p>
+<p>For multiclass probing:</p>
+<p><div class="math display">\[
+p(y=k\mid h)
+=
+\operatorname{softmax}(Wh+b)_k.
+\]</div></p>
+<p>A successful linear probe shows that target information is <strong>linearly decodable</strong>.</p>
+<h2>4.1 What can you infer?</h2>
+<p>If a probe predicts sentiment with high held-out accuracy, you can say:</p>
+<blockquote>
+<p>Sentiment information is linearly accessible in this representation.</p>
+</blockquote>
+<p>You should <strong>not</strong> immediately say:</p>
+<blockquote>
+<p>The model uses this sentiment direction to make its prediction.</p>
+</blockquote>
+<p>That is a causal claim.</p>
+<h2>4.2 Probe confounds</h2>
+<p>A strong probe can exploit:</p>
+<ul>
+<li>correlations with nuisance variables;</li>
+<li>token identity;</li>
+<li>lexical shortcuts;</li>
+<li>distribution-specific artifacts;</li>
+<li>information the model computes but never uses.</li>
+</ul>
+<h2>4.3 Better evidence</h2>
+<p>Follow probing with interventions.</p>
+<p>For a probe direction <span class="math inline">\(w\)</span>, try</p>
+<p><div class="math display">\[
+h' = h + \alpha \frac{w}{\|w\|}
+\]</div></p>
+<p>or remove the direction</p>
+<p><div class="math display">\[
+h' = h -
+\frac{\langle h,w\rangle}{\|w\|^2}w.
+\]</div></p>
+<p>Then test whether the hypothesized behavior changes.</p>
+<p>Even this does not automatically prove that <span class="math inline">\(w\)</span> is the model's native representation: the intervention may exploit a direction the model is sensitive to without exactly identifying the natural feature.</p>
+<hr />
+<h1>5. Logit lens</h1>
+<p>The logit lens asks what vocabulary distribution is obtained by applying the model's final decoding machinery to an intermediate residual state.</p>
+<p>At layer <span class="math inline">\(\ell\)</span>:</p>
+<p><div class="math display">\[
+p_{\text{LL}}(v\mid h_\ell)
+=
+\operatorname{softmax}
+\left(
+W_U\operatorname{Norm}(h_\ell)
+\right)_v.
+\]</div></p>
+<p>It can show how token-like information appears across depth.</p>
+<h2>Limitation</h2>
+<p>The intermediate representation may not yet be in the same basis or geometry expected by the final unembedding.</p>
+<p>Therefore early-layer readouts can be misleading or noisy.</p>
+<p>A useful conceptual statement is:</p>
+<blockquote>
+<p>The logit lens assumes the downstream transformation is approximately the identity map.</p>
+</blockquote>
+<p>This becomes much more precise when compared with J-Lens below.</p>
+<hr />
+<h1>6. Tuned lens</h1>
+<p>The tuned lens learns a separate affine translator for each layer.</p>
+<p>Let</p>
+<p><div class="math display">\[
+T_\ell(h) = A_\ell h+b_\ell.
+\]</div></p>
+<p>Then</p>
+<p><div class="math display">\[
+p_{\text{TL},\ell}
+=
+\operatorname{softmax}
+\left[
+W_U\operatorname{Norm}
+\left(
+A_\ell h_\ell+b_\ell
+\right)
+\right].
+\]</div></p>
+<p>The translators are trained so that the decoded distribution approximates the model's final output distribution, typically using a divergence objective such as</p>
+<p><div class="math display">\[
+\mathcal L_\ell
+=
+D_{\mathrm{KL}}
+\left(
+p_{\text{final}}
+\;\|\;
+p_{\text{TL},\ell}
+\right).
+\]</div></p>
+<p>Exact implementation details can differ, but the crucial concept is:</p>
+<blockquote>
+<p>Tuned lens learns a layer-specific decoder optimized to predict the model's eventual output.</p>
+</blockquote>
+<p>This helps correct basis mismatch in the raw logit lens.</p>
+<p>But it also creates an important interpretability distinction:</p>
+<ul>
+<li>Tuned lens is optimized for <strong>prediction of final output</strong>.</li>
+<li>It need not surface intermediate representations that are causally poised for later verbalization.</li>
+</ul>
+<p><strong>Primary reference:</strong><br />
+https://arxiv.org/abs/2303.08112</p>
+<p>Code:<br />
+https://github.com/AlignmentResearch/tuned-lens</p>
+<hr />
+<h1>7. Jacobian Lens (J-Lens)</h1>
+<p>J-Lens is especially important because it gives a clean modern contrast with logit lens and tuned lens.</p>
+<p><strong>Primary reference:</strong><br />
+https://transformer-circuits.pub/2026/workspace/index.html</p>
+<p><strong>Anthropic overview:</strong><br />
+https://www.anthropic.com/research/global-workspace</p>
+<p>The method asks:</p>
+<blockquote>
+<p>What directions in an intermediate activation have a general first-order causal tendency to make the model verbalize particular tokens now or later?</p>
+</blockquote>
+<h2>7.1 Local Jacobian</h2>
+<p>Let</p>
+<p><div class="math display">\[
+h_{\ell,t}\in\mathbb{R}^{d_{\text{model}}}
+\]</div></p>
+<p>be the residual-stream activation at layer <span class="math inline">\(\ell\)</span>, source position <span class="math inline">\(t\)</span>.</p>
+<p>Let</p>
+<p><div class="math display">\[
+h_{L,t'}
+\]</div></p>
+<p>be the final-layer residual at a present or future position <span class="math inline">\(t'\ge t\)</span>.</p>
+<p>For a small perturbation <span class="math inline">\(\delta h_{\ell,t}\)</span>,</p>
+<p><div class="math display">\[
+h_{L,t'}(h_{\ell,t}+\delta h)
+\approx
+h_{L,t'}
++
+\frac{\partial h_{L,t'}}
+{\partial h_{\ell,t}}
+\delta h.
+\]</div></p>
+<p>The Jacobian</p>
+<p><div class="math display">\[
+\frac{\partial h_{L,t'}}
+{\partial h_{\ell,t}}
+\in
+\mathbb{R}^{d_{\text{model}}\times d_{\text{model}}}
+\]</div></p>
+<p>is therefore the first-order map from an intermediate perturbation to a final residual perturbation.</p>
+<h2>7.2 Averaged Jacobian</h2>
+<p>J-Lens averages this transformation over prompts, source positions, and present/future target positions:</p>
+<p><div class="math display">\[
+J_\ell
+=
+\mathbb{E}_{\text{prompt},\,t,\,t'\ge t}
+\left[
+\frac{\partial h_{L,t'}}
+{\partial h_{\ell,t}}
+\right].
+\]</div></p>
+<p>Thus</p>
+<p><div class="math display">\[
+J_\ell\in\mathbb{R}^{d_{\text{model}}\times d_{\text{model}}}.
+\]</div></p>
+<p>The averaging is conceptually important.</p>
+<p>A single-context gradient tells you how an activation affects outputs <strong>in that context</strong>.</p>
+<p>The average seeks a more context-general direction corresponding to the model's <strong>disposition to verbalize</strong> a token.</p>
+<h2>7.3 J-Lens readout</h2>
+<p>The paper defines the lens readout as</p>
+<p><div class="math display">\[
+p_{\text{J},\ell}
+=
+\operatorname{softmax}
+\left[
+W_U
+\operatorname{Norm}(J_\ell h_\ell)
+\right].
+\]</div></p>
+<p>The rows of</p>
+<p><div class="math display">\[
+W_UJ_\ell
+\]</div></p>
+<p>define token-indexed J-Lens vectors.</p>
+<p>For token <span class="math inline">\(v\)</span>, the corresponding direction is approximately</p>
+<p><div class="math display">\[
+j_{\ell,v}^{\top}
+=
+W_U[v,:]J_\ell.
+\]</div></p>
+<p>The score of token <span class="math inline">\(v\)</span> can therefore be understood through the alignment of <span class="math inline">\(h_\ell\)</span> with this direction, modulo normalization.</p>
+<h2>7.4 Why this differs from logit lens</h2>
+<p>Logit lens uses</p>
+<p><div class="math display">\[
+W_Uh_\ell.
+\]</div></p>
+<p>J-Lens uses</p>
+<p><div class="math display">\[
+W_UJ_\ell h_\ell.
+\]</div></p>
+<p>So logit lens is approximately the special case</p>
+<p><div class="math display">\[
+J_\ell = I.
+\]</div></p>
+<p>Late in the network this can be a reasonable approximation because residual connections encourage partial representational continuity.</p>
+<p>Earlier in the network it may fail badly.</p>
+<h2>7.5 Why this differs from tuned lens</h2>
+<p>Tuned lens learns</p>
+<p><div class="math display">\[
+A_\ell,b_\ell
+\]</div></p>
+<p>to predict the eventual output distribution.</p>
+<p>J-Lens estimates</p>
+<p><div class="math display">\[
+J_\ell
+=
+\mathbb E
+\left[
+\frac{\partial h_L}{\partial h_\ell}
+\right]
+\]</div></p>
+<p>from the model's own differential behavior.</p>
+<p>Thus:</p>
+<table>
+<thead>
+<tr>
+  <th>Lens</th>
+  <th>Transformation</th>
+  <th>Objective / origin</th>
+  <th>Main question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Logit lens</td>
+  <td><span class="math inline">\(I\)</span></td>
+  <td>none</td>
+  <td>&quot;What does this state look like in the final vocabulary basis?&quot;</td>
+</tr>
+<tr>
+  <td>Tuned lens</td>
+  <td>learned <span class="math inline">\(A_\ell,b_\ell\)</span></td>
+  <td>predict final output</td>
+  <td>&quot;What final prediction is latent here?&quot;</td>
+</tr>
+<tr>
+  <td>J-Lens</td>
+  <td>averaged Jacobian <span class="math inline">\(J_\ell\)</span></td>
+  <td>first-order causal effect</td>
+  <td>&quot;What is this activation generally poised to make the model verbalize?&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>A notable finding in the 2026 J-Lens work is that tuned lens can &quot;skip ahead&quot; to the eventual answer, while J-Lens can expose intermediate concepts.</p>
+<h2>7.6 J-space</h2>
+<p>At a layer there is one J-Lens vector per vocabulary token, so the collection is overcomplete:</p>
+<p><div class="math display">\[
+|\mathcal V| &gt; d_{\text{model}}.
+\]</div></p>
+<p>The J-Lens work defines J-space using sparse nonnegative combinations of these vectors.</p>
+<p>For a dictionary</p>
+<p><div class="math display">\[
+V_\ell = [v_1,\ldots,v_{|\mathcal V|}],
+\]</div></p>
+<p>one can approximate <span class="math inline">\(h\)</span> by</p>
+<p><div class="math display">\[
+h_{\text{J}}
+=
+V_\ell c
+\]</div></p>
+<p>subject to</p>
+<p><div class="math display">\[
+c_i\ge 0,
+\qquad
+\|c\|_0\le k.
+\]</div></p>
+<p>Conceptually:</p>
+<blockquote>
+<p>J-space is the sparse subset of residual-space activity expressible through verbalizable token-indexed directions.</p>
+</blockquote>
+<p>This should not be interpreted as &quot;the entire residual stream is language.&quot;</p>
+<p>The paper reports that J-space explains only a minority of total activation variance.</p>
+<h2>7.7 J-Lens intervention</h2>
+<p>If <span class="math inline">\(v_s,v_t\)</span> are source and target J-Lens vectors, define</p>
+<p><div class="math display">\[
+V=[v_s\;\;v_t].
+\]</div></p>
+<p>Read coordinates with the pseudoinverse:</p>
+<p><div class="math display">\[
+c=V^\dagger h.
+\]</div></p>
+<p>If <span class="math inline">\(\sigma(c)\)</span> swaps the two coordinates, then</p>
+<p><div class="math display">\[
+h_{\text{patched}}
+=
+h+
+V[\sigma(c)-c].
+\]</div></p>
+<p>This changes the selected J-Lens coordinates while leaving the component orthogonal to their span unchanged.</p>
+<h2>7.8 Limitations</h2>
+<ul>
+<li>First-order linearization can miss nonlinear effects.</li>
+<li>Averaging can wash out context-specific mechanisms.</li>
+<li>Token-indexed directions privilege verbalizable concepts.</li>
+<li>Multi-token concepts require extensions.</li>
+<li>The vectors are overcomplete and non-orthogonal.</li>
+<li>A J-Lens readout is not automatically a complete explanation of the underlying computation.</li>
+<li>The global-workspace interpretation is an empirical/theoretical hypothesis, not a proof of consciousness.</li>
+</ul>
+<h3>Worked question</h3>
+<p><strong>Why might J-Lens reveal an intermediate concept that tuned lens misses?</strong></p>
+<p>Because tuned lens is optimized to predict the final output distribution. If an early state contains information that enables the final answer, the learned translator can decode the eventual answer immediately. J-Lens instead uses averaged first-order downstream effects and is therefore intended to expose directions that are poised for later verbalization, including intermediate concepts.</p>
+<hr />
+<h1>8. Activation patching</h1>
+<p>Activation patching is one of the most important causal-localization methods.</p>
+<h2>8.1 Setup</h2>
+<p>Choose:</p>
+<ul>
+<li>a <strong>clean</strong> input <span class="math inline">\(x_c\)</span>;</li>
+<li>a <strong>corrupted</strong> input <span class="math inline">\(x_r\)</span>;</li>
+<li>a scalar task metric <span class="math inline">\(m(x)\)</span>.</li>
+</ul>
+<p>For example,</p>
+<p><div class="math display">\[
+m(x)
+=
+z_{y^+}(x)-z_{y^-}(x).
+\]</div></p>
+<p>Run both inputs and cache activations.</p>
+<p>Let</p>
+<p><div class="math display">\[
+a_i^{(c)}
+\]</div></p>
+<p>be a clean activation at component/location <span class="math inline">\(i\)</span>, and</p>
+<p><div class="math display">\[
+a_i^{(r)}
+\]</div></p>
+<p>the corrupted counterpart.</p>
+<p>Create a hybrid run:</p>
+<p><div class="math display">\[
+a_i
+\leftarrow
+a_i^{(c)}
+\]</div></p>
+<p>while all other activations initially follow the corrupted run.</p>
+<p>Measure</p>
+<p><div class="math display">\[
+m_{\text{patch},i}.
+\]</div></p>
+<h2>8.2 Normalized recovery</h2>
+<p>A common normalized score is</p>
+<p><div class="math display">\[
+R_i
+=
+\frac{
+m_{\text{patch},i}-m_{\text{corrupt}}
+}{
+m_{\text{clean}}-m_{\text{corrupt}}
+}.
+\]</div></p>
+<p>Interpretation:</p>
+<ul>
+<li><span class="math inline">\(R_i\approx0\)</span>: patch did not restore behavior.</li>
+<li><span class="math inline">\(R_i\approx1\)</span>: patch restored roughly all clean/corrupted metric difference.</li>
+<li><span class="math inline">\(R_i&gt;1\)</span>: overshoot.</li>
+<li><span class="math inline">\(R_i&lt;0\)</span>: patch pushed behavior further toward the corrupted side.</li>
+</ul>
+<p>Do not assume the score must lie in <span class="math inline">\([0,1]\)</span>.</p>
+<h2>8.3 Denoising versus noising</h2>
+<h3>Denoising patch</h3>
+<p>Corrupted run receives a clean activation.</p>
+<p>Question:</p>
+<blockquote>
+<p>Is clean information at this location sufficient to restore the behavior in the corrupted computation?</p>
+</blockquote>
+<h3>Noising patch</h3>
+<p>Clean run receives a corrupted activation.</p>
+<p>Question:</p>
+<blockquote>
+<p>Does replacing this location with corrupted information destroy the clean behavior?</p>
+</blockquote>
+<p>These are related to sufficiency and necessity, but redundancy and nonlinear interactions complicate simple interpretations.</p>
+<h2>8.4 What to patch</h2>
+<p>Possible sites include:</p>
+<ul>
+<li>residual stream <span class="math inline">\(r_{\ell,t}\)</span>;</li>
+<li>attention-head output;</li>
+<li>MLP output;</li>
+<li><span class="math inline">\(Q,K,V\)</span>;</li>
+<li>attention pattern;</li>
+<li>SAE feature;</li>
+<li>edge/path.</li>
+</ul>
+<h2>8.5 Failure modes</h2>
+<h3>Corruption dependence</h3>
+<p>Results identify the mechanism responsible for the <strong>difference between your chosen clean and corrupted conditions</strong>.</p>
+<h3>Off-manifold hybrids</h3>
+<p>A clean activation inserted into a corrupted context may create a state the model would not naturally encounter.</p>
+<h3>Redundancy</h3>
+<p>A mechanism can be part of the natural computation but appear unnecessary because another pathway compensates.</p>
+<h3>Non-additivity</h3>
+<p>If two components interact,</p>
+<p><div class="math display">\[
+\Delta m(A,B)
+\neq
+\Delta m(A)+\Delta m(B).
+\]</div></p>
+<h3>Coarse interventions</h3>
+<p>Patching an entire <span class="math inline">\(d_{\text{model}}\)</span>-dimensional residual vector may restore many unrelated variables.</p>
+<p><strong>References:</strong></p>
+<p><a href="https://arxiv.org/abs/2309.16042" target="_blank" rel="noopener">https://arxiv.org/abs/2309.16042</a></p>
+<p><a href="https://arxiv.org/abs/2404.15255" target="_blank" rel="noopener">https://arxiv.org/abs/2404.15255</a></p>
+<hr />
+<h1>9. Path patching</h1>
+<p>Ordinary activation patching asks whether a <strong>node</strong> matters.</p>
+<p>Path patching asks whether information transmitted along a particular <strong>edge or pathway</strong> matters.</p>
+<p>Suppose component <span class="math inline">\(A\)</span> writes information that component <span class="math inline">\(B\)</span> reads.</p>
+<p>A path-patching experiment tries to change the <span class="math inline">\(A\to B\)</span> communication while preserving other pathways.</p>
+<p>Conceptual question:</p>
+<blockquote>
+<p>Is <span class="math inline">\(A\)</span>'s effect on behavior mediated through <span class="math inline">\(B\)</span>, rather than through its other downstream consumers?</p>
+</blockquote>
+<p>Path patching is crucial for moving from component localization toward a causal circuit.</p>
+<hr />
+<h1>10. Causal tracing</h1>
+<p>&quot;Causal tracing&quot; is often used for activation-restoration experiments in which a clean internal state is restored into a corrupted run.</p>
+<p>The terminology overlaps substantially with activation patching.</p>
+<p>The important thing is not arguing about names but specifying the intervention.</p>
+<p>Say:</p>
+<blockquote>
+<p>&quot;I corrupt input information, restore the hidden activation at layer <span class="math inline">\(\ell\)</span>, position <span class="math inline">\(t\)</span>, and measure recovery in the target logit.&quot;</p>
+</blockquote>
+<p>That is much clearer than simply saying &quot;I use causal tracing.&quot;</p>
+<hr />
+<h1>11. Sparse autoencoders (SAEs)</h1>
+<p>SAEs aim to decompose dense activations into a sparse set of learned latent features.</p>
+<p>Let</p>
+<p><div class="math display">\[
+x\in\mathbb{R}^{d}
+\]</div></p>
+<p>be a model activation.</p>
+<p>A basic SAE encoder is</p>
+<p><div class="math display">\[
+f
+=
+\operatorname{ReLU}
+\left(
+W_{\text{enc}}(x-b_{\text{dec}})
++b_{\text{enc}}
+\right)
+\]</div></p>
+<p>with</p>
+<p><div class="math display">\[
+f\in\mathbb{R}^{m},
+\qquad
+m\gg d.
+\]</div></p>
+<p>The decoder reconstructs</p>
+<p><div class="math display">\[
+\hat x
+=
+W_{\text{dec}}f+b_{\text{dec}}.
+\]</div></p>
+<p>A simple objective is</p>
+<p><div class="math display">\[
+\mathcal L
+=
+\|x-\hat x\|_2^2
++
+\lambda\|f\|_1.
+\]</div></p>
+<p>The first term encourages reconstruction.</p>
+<p>The second encourages sparse latent activations.</p>
+<p>Other SAE variants use different sparsity mechanisms, e.g. TopK activation rather than an <span class="math inline">\(L_1\)</span> penalty.</p>
+<h2>11.1 Why overcomplete?</h2>
+<p>Usually</p>
+<p><div class="math display">\[
+m&gt;d.
+\]</div></p>
+<p>This permits the SAE dictionary to represent many more latent features than the model activation dimensionality.</p>
+<p>The hope is that sparse coding partially &quot;unmixes&quot; features stored in superposition.</p>
+<h2>11.2 Feature interpretation</h2>
+<p>For feature <span class="math inline">\(i\)</span>, inspect:</p>
+<ul>
+<li>examples with highest activation;</li>
+<li>activation distribution;</li>
+<li>decoder direction <span class="math inline">\(W_{\text{dec}}[:,i]\)</span>;</li>
+<li>automatic descriptions;</li>
+<li>causal interventions;</li>
+<li>downstream effects.</li>
+</ul>
+<h2>11.3 Steering</h2>
+<p>If <span class="math inline">\(d_i\)</span> is the decoder direction of feature <span class="math inline">\(i\)</span>, a simple intervention is</p>
+<p><div class="math display">\[
+x'
+=
+x+\alpha d_i.
+\]</div></p>
+<p>Or intervene directly on latent activation:</p>
+<p><div class="math display">\[
+f_i' = f_i+\alpha.
+\]</div></p>
+<p>Decode the modified latent state and continue the model forward.</p>
+<h2>11.4 SAE failure modes</h2>
+<h3>Reconstruction error</h3>
+<p><div class="math display">\[
+e=x-\hat x.
+\]</div></p>
+<p>If important behavior lives in <span class="math inline">\(e\)</span>, an SAE-based analysis can miss it.</p>
+<h3>Dead features</h3>
+<p>Some latents rarely or never activate.</p>
+<h3>Feature splitting</h3>
+<p>One human-level concept can be divided among many narrow features.</p>
+<h3>Feature absorption</h3>
+<p>A specific feature can &quot;steal&quot; examples from a broader feature, leaving apparent semantic holes.</p>
+<h3>Feature occlusion</h3>
+<p>A learned dictionary may not discover all relevant latent structure.</p>
+<h3>Wrong abstraction level</h3>
+<p>A feature can be real and causal yet not correspond to the granularity a human wants.</p>
+<h3>Interpretability is not faithfulness</h3>
+<p>Human-coherent activation examples do not prove the feature is the unit the base model itself computes with.</p>
+<p><strong>References:</strong></p>
+<p><a href="https://transformer-circuits.pub/2023/monosemantic-features/" target="_blank" rel="noopener">https://transformer-circuits.pub/2023/monosemantic-features/</a></p>
+<p><a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/" target="_blank" rel="noopener">https://transformer-circuits.pub/2024/scaling-monosemanticity/</a></p>
+<p><a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" target="_blank" rel="noopener">https://transformer-circuits.pub/2025/attribution-graphs/methods.html</a></p>
+<hr />
+<h1>12. Transcoders and crosscoders</h1>
+<h2>12.1 Transcoder intuition</h2>
+<p>An SAE reconstructs an activation.</p>
+<p>A transcoder instead learns a sparse approximation to a transformation performed by the network.</p>
+<p>Schematically,</p>
+<p><div class="math display">\[
+x_{\ell}
+\rightarrow
+f
+\rightarrow
+\widehat{y}_{\ell}
+\]</div></p>
+<p>where <span class="math inline">\(y_\ell\)</span> may be an MLP output or some downstream activation.</p>
+<p>This is attractive for circuit analysis because the features approximate computation, not merely representation.</p>
+<h2>12.2 Crosscoders</h2>
+<p>Crosscoders can jointly model features across multiple layers, helping represent features that persist or evolve through depth.</p>
+<p>This challenges the simplistic assumption that a feature &quot;belongs to layer 17.&quot;</p>
+<p>Reference:</p>
+<p><a href="https://transformer-circuits.pub/drafts/crosscoders/index.html" target="_blank" rel="noopener">https://transformer-circuits.pub/drafts/crosscoders/index.html</a></p>
+<hr />
+<h1>13. Circuit discovery</h1>
+<p>A <strong>circuit</strong> is a subgraph of model components sufficient to explain a behavior at a chosen level of abstraction.</p>
+<p>A circuit may contain:</p>
+<ul>
+<li>attention heads;</li>
+<li>MLPs;</li>
+<li>residual-stream variables;</li>
+<li>sparse features;</li>
+<li>causal edges.</li>
+</ul>
+<h2>13.1 Typical workflow</h2>
+<ol>
+<li>Define a behavior and metric.</li>
+<li>Construct controlled clean/corrupted datasets.</li>
+<li>Localize important states with patching.</li>
+<li>Decompose states into heads, MLPs, features, or paths.</li>
+<li>Hypothesize roles for components.</li>
+<li>Test necessity/sufficiency.</li>
+<li>Test edge-level mediation.</li>
+<li>Evaluate on prompt variations.</li>
+<li>Search for missing backup mechanisms.</li>
+<li>compress the explanation into an algorithm.</li>
+</ol>
+<hr />
+<h1>14. Canonical example: Indirect Object Identification (IOI)</h1>
+<p>A classic task:</p>
+<p><pre><code class="language-text">When John and Mary went to the store, John gave a bottle to ...
+</code></pre></p>
+<p>The model should prefer:</p>
+<p><pre><code class="language-text">Mary
+</code></pre></p>
+<p>over:</p>
+<p><pre><code class="language-text">John
+</code></pre></p>
+<p>Define</p>
+<p><div class="math display">\[
+\Delta_{\text{IOI}}
+=
+z_{\text{IO}}-z_{\text{S}}.
+\]</div></p>
+<p>The original IOI work identified interacting classes of GPT-2 Small attention heads, including name movers, negative name movers, subject-inhibition heads, induction-like components, and duplicate-token mechanisms.</p>
+<p>The larger lesson is more important than memorizing head numbers:</p>
+<blockquote>
+<p>A behavior that looks like &quot;the model knows grammar&quot; can be decomposed into a computational graph of specialized interacting components.</p>
+</blockquote>
+<p>The paper also introduced useful criteria for a circuit explanation including faithfulness and completeness.</p>
+<p><strong>Primary reference:</strong><br />
+https://arxiv.org/abs/2211.00593</p>
+<hr />
+<h1>15. Induction heads</h1>
+<p>Consider a repeated pattern:</p>
+<p><pre><code class="language-text">[A][B] ... [A] -&gt; [B]
+</code></pre></p>
+<p>An induction mechanism lets a transformer continue a sequence by finding an earlier occurrence of the current token <span class="math inline">\(A\)</span> and copying the token <span class="math inline">\(B\)</span> that followed it.</p>
+<p>One stylized two-head story is:</p>
+<ol>
+<li>a previous-token head writes information about the previous token;</li>
+<li>an induction head uses that information to match the current context to an earlier occurrence and copies the subsequent token.</li>
+</ol>
+<p>Induction heads are a major example of a mechanistically identified circuit linked to in-context learning behavior.</p>
+<p>Reference:</p>
+<p><a href="https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html" target="_blank" rel="noopener">https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html</a></p>
+<hr />
+<h1>16. Composition of attention heads</h1>
+<p>Heads can compose through the residual stream.</p>
+<p>Suppose head <span class="math inline">\(A\)</span> writes:</p>
+<p><div class="math display">\[
+r' = r + W_{OV}^{A}r_s.
+\]</div></p>
+<p>Later head <span class="math inline">\(B\)</span>'s query becomes</p>
+<p><div class="math display">\[
+q_B = W_Q^B r'.
+\]</div></p>
+<p>Then head <span class="math inline">\(A\)</span>'s write can change where <span class="math inline">\(B\)</span> attends.</p>
+<p>This is <strong>Q-composition</strong>.</p>
+<p>Similarly, an earlier head can modify a representation used as:</p>
+<ul>
+<li>a later key: <strong>K-composition</strong>;</li>
+<li>a later value: <strong>V-composition</strong>.</li>
+</ul>
+<p>The key idea:</p>
+<blockquote>
+<p>Attention heads are not isolated modules. They can write information specifically designed for later heads to read.</p>
+</blockquote>
+<hr />
+<h1>17. Attribution patching and gradient approximations</h1>
+<p>Activation patching requires many forward passes if you test thousands of sites.</p>
+<p>Gradient-based approximations can estimate intervention effects much more cheaply.</p>
+<p>Suppose metric <span class="math inline">\(m\)</span> depends on activation <span class="math inline">\(a\)</span>, and we want to replace</p>
+<p><div class="math display">\[
+a_c \rightarrow a_r.
+\]</div></p>
+<p>Let</p>
+<p><div class="math display">\[
+\Delta a = a_r-a_c.
+\]</div></p>
+<p>First-order Taylor expansion gives</p>
+<p><div class="math display">\[
+m(a_c+\Delta a)
+\approx
+m(a_c)
++
+\nabla_a m(a_c)^\top \Delta a.
+\]</div></p>
+<p>So an approximate patch effect is</p>
+<p><div class="math display">\[
+\Delta m
+\approx
+\nabla_a m^\top(a_r-a_c).
+\]</div></p>
+<p>This is fast because gradients for many activation coordinates can be obtained from one backward pass.</p>
+<p>But it inherits the limitation of first-order approximations:</p>
+<ul>
+<li>large interventions;</li>
+<li>nonlinear gates;</li>
+<li>attention-pattern changes;</li>
+<li>interactions among components</li>
+</ul>
+<p>can make the approximation inaccurate.</p>
+<hr />
+<h1>18. Edge Attribution Patching (EAP)</h1>
+<p>Node attribution asks which activations matter.</p>
+<p>Edge attribution asks which <strong>communications between nodes</strong> matter.</p>
+<p>EAP uses first-order approximations to estimate edge-level causal effects efficiently, making automated circuit discovery more scalable than brute-force path patching.</p>
+<p>Intuition:</p>
+<blockquote>
+<p>If node <span class="math inline">\(A\)</span> matters because it transmits a variable to node <span class="math inline">\(B\)</span>, edge-level analysis is closer to the actual mechanism than merely declaring both <span class="math inline">\(A\)</span> and <span class="math inline">\(B\)</span> important.</p>
+</blockquote>
+<hr />
+<h1>19. Attribution graphs and circuit tracing</h1>
+<p>Recent large-model interpretability work constructs sparse computational graphs in terms of interpretable features rather than raw neurons.</p>
+<p>A stylized graph is:</p>
+<p><pre><code class="language-text">input feature
+     |
+     v
+entity feature
+     |
+     +------&gt; factual-recall feature
+     |
+     v
+answer-selection feature
+     |
+     v
+output token
+</code></pre></p>
+<p>An <strong>attribution graph</strong> assigns edges representing estimated contribution of upstream features to downstream features or outputs.</p>
+<p>The 2025 Anthropic circuit-tracing work uses replacement models built from sparse feature decompositions to make large-model computation more tractable.</p>
+<h2>Strength</h2>
+<p>It can surface multi-step internal computations in frontier-scale models.</p>
+<h2>Limitations</h2>
+<ul>
+<li>Replacement-model faithfulness.</li>
+<li>Missing attention-pattern formation.</li>
+<li>Feature splitting/absorption.</li>
+<li>Complex graphs.</li>
+<li>Local graphs may not imply a global circuit.</li>
+<li>Attribution can omit nonlinear or off-path interactions.</li>
+</ul>
+<p><strong>Primary method reference:</strong><br />
+https://transformer-circuits.pub/2025/attribution-graphs/methods.html</p>
+<p><strong>Case studies:</strong><br />
+https://transformer-circuits.pub/2025/attribution-graphs/biology.html</p>
+<hr />
+<h1>20. Representation engineering and activation steering</h1>
+<p>Suppose you estimate a behavioral direction from positive and negative examples:</p>
+<p><div class="math display">\[
+v
+=
+\mathbb E[h\mid C=1]
+-
+\mathbb E[h\mid C=0].
+\]</div></p>
+<p>Then intervention can be</p>
+<p><div class="math display">\[
+h' = h+\alpha v.
+\]</div></p>
+<p>This may steer properties such as sentiment, refusal behavior, truthfulness, style, or topic.</p>
+<p>Interpretability caution:</p>
+<blockquote>
+<p>A direction that successfully controls behavior is evidence of causal leverage, but it is not automatically a unique mechanistic representation.</p>
+</blockquote>
+<p>Many directions may induce similar behavior.</p>
+<hr />
+<h1>21. Causal scrubbing</h1>
+<p>Causal scrubbing evaluates whether a high-level computational hypothesis captures the model's behavior.</p>
+<p>Roughly:</p>
+<ol>
+<li>Write an abstract causal model.</li>
+<li>Map abstract variables to neural activations.</li>
+<li>Randomize or resample neural states while preserving only information allowed by the abstraction.</li>
+<li>Test whether behavior is preserved.</li>
+</ol>
+<p>If performance remains, the hypothesis may be sufficient at that abstraction level.</p>
+<p>This is stronger than merely finding a plausible circuit because it asks whether irrelevant information can be destroyed without losing the behavior predicted by the explanation.</p>
+<p>Reference:</p>
+<p><a href="https://www.alignmentforum.org/posts/JvZhhzycHu2Yd57RN/causal-scrubbing-a-method-for-rigorously-testing" target="_blank" rel="noopener">https://www.alignmentforum.org/posts/JvZhhzycHu2Yd57RN/causal-scrubbing-a-method-for-rigorously-testing</a></p>
+<hr />
+<h1>22. Model editing versus interpretability</h1>
+<p>Methods such as ROME and MEMIT locate or modify factual associations inside language models.</p>
+<p>A rank-one update can be written schematically as</p>
+<p><div class="math display">\[
+W' = W + uv^\top.
+\]</div></p>
+<p>These methods are useful interpretability-adjacent interventions:</p>
+<blockquote>
+<p>If a targeted weight edit changes a specific factual association while preserving unrelated behavior, that provides evidence about where and how that association can be controlled.</p>
+</blockquote>
+<p>But editable location is not necessarily identical to the complete natural storage or retrieval mechanism.</p>
+<p>References:</p>
+<p>ROME: https://arxiv.org/abs/2202.05262</p>
+<p>MEMIT: https://arxiv.org/abs/2210.07229</p>
+<hr />
+<h1>23. Automated interpretability</h1>
+<p>Human feature labeling does not scale to millions of model features.</p>
+<p>A common pipeline is:</p>
+<ol>
+<li>collect top-activating examples;</li>
+<li>ask another language model for a feature description;</li>
+<li>evaluate the description by predicting activation on held-out examples;</li>
+<li>optionally validate causally.</li>
+</ol>
+<p>A good automated explanation should predict both:</p>
+<ul>
+<li>where the feature <strong>does</strong> activate;</li>
+<li>where it <strong>does not</strong> activate.</li>
+</ul>
+<p>The main warning is circularity:</p>
+<blockquote>
+<p>A fluent natural-language label can sound compelling even when it is a poor description of the causal feature.</p>
+</blockquote>
+<hr />
+<h1>24. Natural Language Autoencoders (NLA)</h1>
+<p>A newer direction replaces a purely latent dictionary with language-mediated reconstruction.</p>
+<p>Conceptually:</p>
+<p><div class="math display">\[
+\text{activation}
+\xrightarrow{\text{verbalizer}}
+\text{text explanation}
+\xrightarrow{\text{reconstructor}}
+\widehat{\text{activation}}.
+\]</div></p>
+<p>The explanation is optimized to retain enough information to reconstruct the activation.</p>
+<p>This asks a fascinating question:</p>
+<blockquote>
+<p>How much of an activation can be compressed into natural language while preserving functionally relevant information?</p>
+</blockquote>
+<p>Reference:</p>
+<p><a href="https://transformer-circuits.pub/2026/nla/" target="_blank" rel="noopener">https://transformer-circuits.pub/2026/nla/</a></p>
+<hr />
+<h1>25. Faithfulness, completeness, necessity, and sufficiency</h1>
+<p>These terms are easy to blur.</p>
+<h2>Faithfulness</h2>
+<p>Does the explanation track the mechanism actually used by the model?</p>
+<h2>Completeness</h2>
+<p>Does the proposed circuit capture most of the behavior?</p>
+<p>One rough metric might compare full-model performance <span class="math inline">\(M\)</span> with circuit performance <span class="math inline">\(M_C\)</span>:</p>
+<p><div class="math display">\[
+\text{completeness}
+\approx
+\frac{M_C-M_{\text{baseline}}}
+{M-M_{\text{baseline}}}.
+\]</div></p>
+<p>Exact definitions vary by work.</p>
+<h2>Necessity</h2>
+<p>If component <span class="math inline">\(C\)</span> is removed, does behavior degrade?</p>
+<h2>Sufficiency</h2>
+<p>If only <span class="math inline">\(C\)</span>, or a hypothesized circuit containing <span class="math inline">\(C\)</span>, is preserved, does the behavior remain?</p>
+<h3>Why both matter</h3>
+<p>A redundant mechanism may be sufficient but not necessary.</p>
+<p>A component may be necessary but insufficient by itself.</p>
+<hr />
+<h1>26. Counterfactual experimental design</h1>
+<p>Interpretability experiments live or die by control design.</p>
+<p>Suppose:</p>
+<p><pre><code class="language-text">Clean:    The Eiffel Tower is in -&gt; Paris
+Corrupt:  The Eiffel Tower is in -&gt; Rome
+</code></pre></p>
+<p>If the corruption changes too much of the prompt, patching may localize general prompt differences rather than factual retrieval.</p>
+<p>Better corruptions:</p>
+<ul>
+<li>preserve token count;</li>
+<li>preserve syntax;</li>
+<li>change the minimum semantic variable;</li>
+<li>use matched distractors;</li>
+<li>test many counterfactual pairs.</li>
+</ul>
+<p>Ask:</p>
+<blockquote>
+<p>What variable differs between clean and corrupt runs, and is that exactly the variable whose mechanism I claim to localize?</p>
+</blockquote>
+<hr />
+<h1>27. Distribution shift and circuit generalization</h1>
+<p>A circuit discovered on one prompt family may fail on another.</p>
+<p>For a circuit <span class="math inline">\(C\)</span>, test:</p>
+<ul>
+<li>lexical substitutions;</li>
+<li>syntactic variants;</li>
+<li>longer contexts;</li>
+<li>distractors;</li>
+<li>paraphrases;</li>
+<li>adversarial cases;</li>
+<li>different languages;</li>
+<li>different task difficulty.</li>
+</ul>
+<p>There are several possible outcomes:</p>
+<ol>
+<li>Same components, same roles.</li>
+<li>Same components, different roles.</li>
+<li>Different components implement the same algorithm.</li>
+<li>Entirely different mechanisms solve the variant.</li>
+</ol>
+<p>A mechanistic explanation should specify its scope.</p>
+<hr />
+<h1>28. Correlation, causation, and mediation</h1>
+<p>Suppose feature <span class="math inline">\(A\)</span> predicts answer <span class="math inline">\(Y\)</span>.</p>
+<p>That gives:</p>
+<p><div class="math display">\[
+A \not\!\perp\!\!\!\perp Y.
+\]</div></p>
+<p>It does not show</p>
+<p><div class="math display">\[
+A\rightarrow Y.
+\]</div></p>
+<p>Now suppose intervention</p>
+<p><div class="math display">\[
+do(A=a')
+\]</div></p>
+<p>changes <span class="math inline">\(Y\)</span>. That is stronger causal evidence.</p>
+<p>But if your hypothesis is</p>
+<p><div class="math display">\[
+A\rightarrow B\rightarrow Y,
+\]</div></p>
+<p>you should additionally test whether the effect of <span class="math inline">\(A\)</span> is mediated through <span class="math inline">\(B\)</span>.</p>
+<p>That motivates path-specific interventions.</p>
+<hr />
+<h1>29. Necessity can fail under redundancy</h1>
+<p>Imagine two parallel mechanisms:</p>
+<p><div class="math display">\[
+A\rightarrow Y
+\]</div></p>
+<p>and</p>
+<p><div class="math display">\[
+B\rightarrow Y.
+\]</div></p>
+<p>Ablating <span class="math inline">\(A\)</span> may have no effect because <span class="math inline">\(B\)</span> compensates.</p>
+<p>Thus:</p>
+<p><div class="math display">\[
+\text{small ablation effect}
+\centernot\implies
+\text{mechanistically irrelevant}.
+\]</div></p>
+<p>This is one of the most important causal subtleties in interpretability.</p>
+<hr />
+<h1>30. Interactions and synergy</h1>
+<p>Suppose components <span class="math inline">\(A,B\)</span> have effects</p>
+<p><div class="math display">\[
+\Delta_A,\quad \Delta_B,\quad \Delta_{AB}.
+\]</div></p>
+<p>Define an interaction term</p>
+<p><div class="math display">\[
+I_{AB}
+=
+\Delta_{AB}-\Delta_A-\Delta_B.
+\]</div></p>
+<p>If</p>
+<p><div class="math display">\[
+I_{AB}\neq0,
+\]</div></p>
+<p>their effects are not additive.</p>
+<p>Large interactions are common when:</p>
+<ul>
+<li>one component writes information another reads;</li>
+<li>nonlinear gates are involved;</li>
+<li>attention patterns change;</li>
+<li>components form backup pathways.</li>
+</ul>
+<p>This is why component rankings alone are not circuit explanations.</p>
+<hr />
+<h1>31. What makes a compelling mechanistic claim?</h1>
+<p>Weak:</p>
+<blockquote>
+<p>Head 8.6 attends to names.</p>
+</blockquote>
+<p>Better:</p>
+<blockquote>
+<p>Head 8.6 attends from the prediction position to the indirect-object token.</p>
+</blockquote>
+<p>Stronger:</p>
+<blockquote>
+<p>Its OV output writes a direction that increases the indirect object's logit.</p>
+</blockquote>
+<p>Stronger still:</p>
+<blockquote>
+<p>Patching this head restores the clean logit difference, and path patching shows that its effect is mediated through downstream name-mover heads.</p>
+</blockquote>
+<p>Best:</p>
+<blockquote>
+<p>The resulting circuit predicts behavior and intervention outcomes across systematic variants, while ablating components outside the circuit has little effect.</p>
+</blockquote>
+<hr />
+<h1>32. Interpretability versus explainability</h1>
+<p>A useful informal distinction:</p>
+<p><strong>Post-hoc explainability</strong></p>
+<ul>
+<li>saliency;</li>
+<li>feature importance;</li>
+<li>generated rationales;</li>
+<li>input attribution.</li>
+</ul>
+<p><strong>Mechanistic interpretability</strong></p>
+<ul>
+<li>internal representations;</li>
+<li>causal interventions;</li>
+<li>computational circuits;</li>
+<li>algorithms.</li>
+</ul>
+<p>This boundary is not absolute, but mechanistic interpretability generally demands more internal and causal specificity.</p>
+<hr />
+<h1>33. Safety-relevant interpretability</h1>
+<p>Potential applications include:</p>
+<ul>
+<li>detecting deceptive internal representations;</li>
+<li>identifying situational awareness;</li>
+<li>finding hidden goals;</li>
+<li>monitoring dangerous knowledge use;</li>
+<li>detecting jailbreak processing;</li>
+<li>distinguishing genuine reasoning from faithful-looking outputs.</li>
+</ul>
+<p>But safety use raises an adversarial problem:</p>
+<blockquote>
+<p>If models are optimized against an interpretability monitor, could they learn representations the monitor misses?</p>
+</blockquote>
+<p>This connects to:</p>
+<ul>
+<li>monitor robustness;</li>
+<li>obfuscated representations;</li>
+<li>gradient hacking;</li>
+<li>interpretability illusions;</li>
+<li>feature incompleteness.</li>
+</ul>
+<hr />
+<h1>34. Interpretability illusions</h1>
+<p>A model can contain highly decodable human concepts without relying on them in the way the researcher assumes.</p>
+<p>Examples:</p>
+<ul>
+<li>probe direction is readable but unused;</li>
+<li>attention pattern looks grammatical but has little causal effect;</li>
+<li>SAE feature label sounds coherent but reconstruction misses the actual mechanism;</li>
+<li>tuned lens predicts the eventual answer but skips the computation producing it;</li>
+<li>steering changes behavior through an unnatural off-manifold route.</li>
+</ul>
+<p>The antidote is <strong>triangulation</strong>:</p>
+<blockquote>
+<p>use multiple observational and interventional methods that make different assumptions.</p>
+</blockquote>
+<hr />
+<h1>35. Practical TransformerLens concepts</h1>
+<p>A common interpretability workflow uses hooks to cache and replace activations.</p>
+<p>Pseudocode:</p>
+<p><pre><code class="language-python">clean_logits, clean_cache = model.run_with_cache(clean_tokens)
+corrupt_logits, corrupt_cache = model.run_with_cache(corrupt_tokens)
+
+def patch_hook(act, hook):
+    act[:, position, :] = clean_cache[hook.name][:, position, :]
+    return act
+
+patched_logits = model.run_with_hooks(
+    corrupt_tokens,
+    fwd_hooks=[(hook_name, patch_hook)]
+)
+</code></pre></p>
+<p>Things you should know how to inspect:</p>
+<ul>
+<li>residual pre/post;</li>
+<li>attention-head result;</li>
+<li>attention pattern;</li>
+<li><span class="math inline">\(q,k,v\)</span>;</li>
+<li>MLP output;</li>
+<li>per-position activations.</li>
+</ul>
+<p>TransformerLens:</p>
+<p><a href="https://github.com/TransformerLensOrg/TransformerLens" target="_blank" rel="noopener">https://github.com/TransformerLensOrg/TransformerLens</a></p>
+<hr />
+<h1>36. How to design an interpretability experiment</h1>
+<p>Suppose you are asked:</p>
+<blockquote>
+<p>&quot;How would you determine how the model answers capital-city questions?&quot;</p>
+</blockquote>
+<p>A strong answer:</p>
+<h3>1. Operationalize behavior</h3>
+<p>Dataset:</p>
+<p><pre><code class="language-text">The capital of France is -&gt; Paris
+The capital of Germany is -&gt; Berlin
+...
+</code></pre></p>
+<p>Metric:</p>
+<p><div class="math display">\[
+m = z_{\text{correct capital}} - z_{\text{matched distractor}}.
+\]</div></p>
+<h3>2. Construct counterfactual pairs</h3>
+<p><pre><code class="language-text">Clean:   The capital of France is
+Corrupt: The capital of Germany is
+</code></pre></p>
+<p>Prefer token-aligned or semantically matched pairs where possible.</p>
+<h3>3. Localize information flow</h3>
+<p>Patch residual states over layer × position.</p>
+<p>Look for:</p>
+<ul>
+<li>where country identity is represented;</li>
+<li>where answer identity emerges;</li>
+<li>where information reaches final prediction position.</li>
+</ul>
+<h3>4. Decompose components</h3>
+<p>Patch:</p>
+<ul>
+<li>individual heads;</li>
+<li>MLP outputs;</li>
+<li>feature activations.</li>
+</ul>
+<h3>5. Characterize representation</h3>
+<p>Use:</p>
+<ul>
+<li>probes;</li>
+<li>SAE features;</li>
+<li>logit/J-Lens readouts;</li>
+<li>component output projections.</li>
+</ul>
+<h3>6. Test causal mechanism</h3>
+<p>Perform:</p>
+<ul>
+<li>ablations;</li>
+<li>noising/denoising patches;</li>
+<li>path patching;</li>
+<li>feature steering.</li>
+</ul>
+<h3>7. Generalize</h3>
+<p>Test:</p>
+<ul>
+<li>rare countries;</li>
+<li>paraphrases;</li>
+<li>multi-token capitals;</li>
+<li>multilingual prompts;</li>
+<li>false-premise prompts.</li>
+</ul>
+<h3>8. Falsify your own story</h3>
+<p>Ask whether a different circuit can explain the same results.</p>
+<p>That last step is exactly the right habit.</p>
+<hr />
+<h1>37. Derivations you should be able to reproduce</h1>
+<h2>37.1 Derive attention output</h2>
+<p>Start from</p>
+<p><div class="math display">\[
+Q=XW_Q,\quad K=XW_K,\quad V=XW_V.
+\]</div></p>
+<p>Then</p>
+<p><div class="math display">\[
+A=\operatorname{softmax}\left(\frac{QK^\top}{\sqrt{d_h}}+M\right)
+\]</div></p>
+<p>and</p>
+<p><div class="math display">\[
+H=AVW_O.
+\]</div></p>
+<p>Explain:</p>
+<ul>
+<li>QK decides source selection.</li>
+<li>OV decides transmitted content.</li>
+</ul>
+<hr />
+<h2>37.2 Derive direct logit attribution</h2>
+<p>If</p>
+<p><div class="math display">\[
+r_L=\sum_i c_i
+\]</div></p>
+<p>and</p>
+<p><div class="math display">\[
+z_y = W_U[y]^\top r_L,
+\]</div></p>
+<p>then</p>
+<p><div class="math display">\[
+z_y = \sum_i W_U[y]^\top c_i.
+\]</div></p>
+<p>For answer contrast <span class="math inline">\(y^+,y^-\)</span>,</p>
+<p><div class="math display">\[
+\Delta z
+=
+\sum_i
+\left(
+W_U[y^+]-W_U[y^-]
+\right)^\top c_i.
+\]</div></p>
+<hr />
+<h2>37.3 Derive activation-patching recovery</h2>
+<p>Given</p>
+<p><div class="math display">\[
+m_c,\quad m_r,\quad m_p,
+\]</div></p>
+<p>define</p>
+<p><div class="math display">\[
+R
+=
+\frac{m_p-m_r}{m_c-m_r}.
+\]</div></p>
+<p>Explain why <span class="math inline">\(R\)</span> may be less than zero or greater than one.</p>
+<hr />
+<h2>37.4 Derive first-order attribution patching</h2>
+<p>Taylor-expand metric <span class="math inline">\(m(a)\)</span>:</p>
+<p><div class="math display">\[
+m(a+\Delta a)
+\approx
+m(a)+\nabla_a m^\top\Delta a.
+\]</div></p>
+<p>For a clean-to-corrupt replacement,</p>
+<p><div class="math display">\[
+\Delta a=a_{\text{corrupt}}-a_{\text{clean}}.
+\]</div></p>
+<p>Thus</p>
+<p><div class="math display">\[
+\Delta m
+\approx
+\nabla_a m^\top
+(a_{\text{corrupt}}-a_{\text{clean}}).
+\]</div></p>
+<hr />
+<h2>37.5 Derive the J-Lens comparison</h2>
+<p>Final residual under a perturbation:</p>
+<p><div class="math display">\[
+\delta h_L
+\approx
+\frac{\partial h_L}{\partial h_\ell}\delta h_\ell.
+\]</div></p>
+<p>Average:</p>
+<p><div class="math display">\[
+J_\ell
+=
+\mathbb E
+\left[
+\frac{\partial h_L}{\partial h_\ell}
+\right].
+\]</div></p>
+<p>Decode:</p>
+<p><div class="math display">\[
+z_{\text{J}}
+\approx
+W_UJ_\ell h_\ell.
+\]</div></p>
+<p>Compare:</p>
+<p><div class="math display">\[
+z_{\text{logit lens}}
+\approx
+W_Uh_\ell.
+\]</div></p>
+<p>Therefore logit lens implicitly approximates</p>
+<p><div class="math display">\[
+J_\ell\approx I.
+\]</div></p>
+<hr />
+<h1>38. Self-quiz: conceptual</h1>
+<p>Try answering each aloud in 30–90 seconds.</p>
+<h2>Q1</h2>
+<p>A neuron strongly activates on Python code. Have you found a Python feature?</p>
+<h2>Q2</h2>
+<p>A linear probe predicts whether a statement is true with 99% accuracy. What can you conclude?</p>
+<h2>Q3</h2>
+<p>Why is attention weight not a causal explanation?</p>
+<h2>Q4</h2>
+<p>What is superposition, and why does sparsity make it possible?</p>
+<h2>Q5</h2>
+<p>Why might an SAE help with polysemanticity?</p>
+<h2>Q6</h2>
+<p>What is the difference between a neuron and a feature?</p>
+<h2>Q7</h2>
+<p>What is the difference between the QK and OV circuits of an attention head?</p>
+<h2>Q8</h2>
+<p>What does direct logit attribution miss?</p>
+<h2>Q9</h2>
+<p>What is the difference between denoising and noising activation patching?</p>
+<h2>Q10</h2>
+<p>Why can activation patching be misleading?</p>
+<h2>Q11</h2>
+<p>What is the difference between activation patching and path patching?</p>
+<h2>Q12</h2>
+<p>A head has zero direct logit attribution but a huge patching effect. Is this contradictory?</p>
+<h2>Q13</h2>
+<p>A component has almost zero ablation effect. Can it still be part of the normal mechanism?</p>
+<h2>Q14</h2>
+<p>What is the primary limitation of the logit lens in early layers?</p>
+<h2>Q15</h2>
+<p>Why can tuned lens be &quot;too predictive&quot; for some interpretability goals?</p>
+<h2>Q16</h2>
+<p>What quantity does J-Lens average?</p>
+<h2>Q17</h2>
+<p>Why is J-Lens more causal in construction than tuned lens?</p>
+<h2>Q18</h2>
+<p>Does a J-Lens token readout prove the model &quot;thought that word&quot;?</p>
+<h2>Q19</h2>
+<p>What is J-space?</p>
+<h2>Q20</h2>
+<p>What does SAE reconstruction loss tell you?</p>
+<h2>Q21</h2>
+<p>Why are feature splitting and feature absorption important?</p>
+<h2>Q22</h2>
+<p>What is the difference between necessity and sufficiency?</p>
+<h2>Q23</h2>
+<p>Why do clean/corrupted pair design choices matter?</p>
+<h2>Q24</h2>
+<p>What would convince you that an interpretability result generalizes?</p>
+<h2>Q25</h2>
+<p>What is the difference between localization and mechanistic explanation?</p>
+<hr />
+<h1>39. Self-quiz: mathematical</h1>
+<h2>Q26</h2>
+<p>An attention head has <span class="math inline">\(d_{\text{model}}=4096\)</span> and <span class="math inline">\(d_h=128\)</span>. What are the shapes of <span class="math inline">\(W_Q,W_K,W_V\)</span>?</p>
+<h2>Q27</h2>
+<p>Why is <span class="math inline">\(QK^\top\)</span> a <span class="math inline">\(T\times T\)</span> matrix?</p>
+<h2>Q28</h2>
+<p>Suppose</p>
+<p><div class="math display">\[
+m_{\text{clean}}=6,\quad
+m_{\text{corrupt}}=-2,\quad
+m_{\text{patch}}=4.
+\]</div></p>
+<p>What is normalized recovery?</p>
+<h2>Q29</h2>
+<p>Suppose</p>
+<p><div class="math display">\[
+m_{\text{clean}}=4,\quad
+m_{\text{corrupt}}=0,\quad
+m_{\text{patch}}=6.
+\]</div></p>
+<p>What does recovery <span class="math inline">\(&gt;1\)</span> mean?</p>
+<h2>Q30</h2>
+<p>A component output is <span class="math inline">\(c\)</span>, and answer direction is <span class="math inline">\(d\)</span>. What scalar gives its direct logit attribution?</p>
+<h2>Q31</h2>
+<p>An SAE has input width 4096 and 65,536 features. Is it undercomplete or overcomplete, and by what expansion factor?</p>
+<h2>Q32</h2>
+<p>Why does an <span class="math inline">\(L_1\)</span> term encourage sparse SAE codes?</p>
+<h2>Q33</h2>
+<p>Given</p>
+<p><div class="math display">\[
+J_\ell
+=
+\mathbb E[
+\partial h_L/\partial h_\ell
+],
+\]</div></p>
+<p>what is its shape?</p>
+<h2>Q34</h2>
+<p>If the logit lens were exactly equivalent to J-Lens at layer <span class="math inline">\(\ell\)</span>, what approximate relationship would hold?</p>
+<h2>Q35</h2>
+<p>Why might the Jacobian approximation break for a large intervention?</p>
+<hr />
+<h1>40. Self-quiz: experimental design</h1>
+<h2>Q36</h2>
+<p>You discover a &quot;deception feature&quot; with an SAE. Design three experiments that would increase your confidence that it is causally involved in deceptive behavior.</p>
+<h2>Q37</h2>
+<p>You patch a residual stream vector and recover 95% of task behavior. Why is that not yet a circuit?</p>
+<h2>Q38</h2>
+<p>Your patching map says layer 20 at the subject token is critical. What would you do next?</p>
+<h2>Q39</h2>
+<p>You identify five heads that each have low ablation effect, but ablating all five destroys performance. What hypotheses does this suggest?</p>
+<h2>Q40</h2>
+<p>A tuned lens decodes the correct answer at layer 5, but J-Lens shows an intermediate concept until layer 20. Give a plausible explanation.</p>
+<h2>Q41</h2>
+<p>How would you distinguish &quot;the model stores France→Paris in an MLP&quot; from &quot;the MLP is merely an editable bottleneck in a distributed retrieval mechanism&quot;?</p>
+<h2>Q42</h2>
+<p>How would you detect whether your clean/corrupt corruption is off-distribution?</p>
+<h2>Q43</h2>
+<p>Your SAE feature has a beautiful semantic label but steering it does nothing. Name several explanations.</p>
+<h2>Q44</h2>
+<p>Your SAE reconstruction has low mean squared error. Why might it still miss behaviorally important information?</p>
+<h2>Q45</h2>
+<p>You found a circuit on 100 IOI prompts. How would you try to falsify it?</p>
+<hr />
+<h1>41. Answers</h1>
+<h2>A1</h2>
+<p>Not necessarily. You found an architectural unit correlated with Python examples. Test whether it is polysemantic, whether a more precise latent direction explains the activation, and whether interventions change Python-related behavior.</p>
+<h2>A2</h2>
+<p>Truth information is highly decodable from those activations on the tested distribution. You have not yet shown the model uses the probe direction causally.</p>
+<h2>A3</h2>
+<p>Attention weight captures routing probability but not the value vector written, output direction, magnitude, or downstream use.</p>
+<h2>A4</h2>
+<p>Superposition is encoding more latent features than available dimensions using non-orthogonal directions. Sparsity reduces simultaneous feature collisions, making interference manageable.</p>
+<h2>A5</h2>
+<p>An overcomplete sparse dictionary can learn latent directions that separate concepts mixed together in individual neurons.</p>
+<h2>A6</h2>
+<p>Neuron = architectural coordinate. Feature = meaningful latent direction/pattern; it may be distributed across neurons.</p>
+<h2>A7</h2>
+<p>QK controls where the head attends. OV controls what information the selected source contributes to the residual stream.</p>
+<h2>A8</h2>
+<p>Indirect causal effects mediated through downstream components.</p>
+<h2>A9</h2>
+<p>Denoising inserts clean state into a corrupted run. Noising inserts corrupted state into a clean run.</p>
+<h2>A10</h2>
+<p>Dependence on corruption, off-manifold hybrids, redundancy, nonlinear interactions, and coarse patch sites.</p>
+<h2>A11</h2>
+<p>Activation patching typically tests a node/state. Path patching tries to isolate communication along a specific causal edge or mediator.</p>
+<h2>A12</h2>
+<p>No. The head may write information that another component transforms into the output-relevant direction.</p>
+<h2>A13</h2>
+<p>Yes. Redundant or backup mechanisms can mask necessity under single-component ablation.</p>
+<h2>A14</h2>
+<p>Intermediate states may not be expressed in the final unembedding basis; equivalently, treating the downstream transformation as identity is inaccurate.</p>
+<h2>A15</h2>
+<p>Because it is optimized to predict the eventual output. It can decode the answer early and obscure intermediate computation.</p>
+<h2>A16</h2>
+<p>The Jacobian from an intermediate residual state to final-layer residual states, averaged over prompts and present/future token-position pairs.</p>
+<h2>A17</h2>
+<p>Its transformation is derived from the model's first-order response to interventions in internal activation, rather than fitted only to correlate with final output distributions.</p>
+<h2>A18</h2>
+<p>No. It indicates alignment with a token-indexed verbalizable direction under the averaged first-order map. Interpretation remains approximate.</p>
+<h2>A19</h2>
+<p>A sparse subset of residual-stream states expressible as nonnegative combinations of J-Lens token directions, intended to capture verbalizable representations.</p>
+<h2>A20</h2>
+<p>How well the learned sparse dictionary preserves the original activation under the chosen reconstruction metric. It does not alone establish semantic or causal completeness.</p>
+<h2>A21</h2>
+<p>They show that dictionary features need not correspond cleanly to the human abstraction level. One concept may fragment into many features, and narrow features may steal examples from broad ones.</p>
+<h2>A22</h2>
+<p>Necessity: behavior breaks when mechanism is removed. Sufficiency: behavior survives when mechanism is retained or restored. Redundancy means they need not coincide.</p>
+<h2>A23</h2>
+<p>Patching localizes whatever causal difference exists between the two conditions. Poor counterfactuals can make you study the wrong variable.</p>
+<h2>A24</h2>
+<p>The same mechanistic predictions should survive systematic lexical, syntactic, distributional, and task variants, including intervention predictions.</p>
+<h2>A25</h2>
+<p>Localization says where relevant information/effect exists. A mechanism explains how variables are represented, transformed, transmitted, and used.</p>
+<h2>A26</h2>
+<p>Each is <span class="math inline">\(4096\times128\)</span>, under the convention used in this guide.</p>
+<h2>A27</h2>
+<p><span class="math inline">\(Q,K\in\mathbb R^{T\times d_h}\)</span>, so <span class="math inline">\(QK^\top\)</span> has shape <span class="math inline">\(T\times T\)</span>: one query-key score for each ordered pair of positions.</p>
+<h2>A28</h2>
+<p><div class="math display">\[
+R=(4-(-2))/(6-(-2))=6/8=0.75.
+\]</div></p>
+<p>So the patch restores 75% of the clean-corrupt metric gap.</p>
+<h2>A29</h2>
+<p>The patched hybrid produces an effect stronger than the original clean run. Normalized recovery is not a probability.</p>
+<h2>A30</h2>
+<p><div class="math display">\[
+\langle c,d\rangle.
+\]</div></p>
+<h2>A31</h2>
+<p>Overcomplete, with expansion factor</p>
+<p><div class="math display">\[
+65536/4096=16.
+\]</div></p>
+<h2>A32</h2>
+<p>It penalizes the sum of absolute latent activations, making solutions with many nonzero activations more expensive.</p>
+<h2>A33</h2>
+<p><div class="math display">\[
+d_{\text{model}}\times d_{\text{model}}.
+\]</div></p>
+<h2>A34</h2>
+<p>Approximately</p>
+<p><div class="math display">\[
+J_\ell\approx I
+\]</div></p>
+<p>for the relevant directions.</p>
+<h2>A35</h2>
+<p>A Jacobian is a local first-order linearization. Large perturbations can cross nonlinear regimes, alter attention patterns, and trigger higher-order interactions.</p>
+<h2>A36</h2>
+<p>For example: ablate the feature and test whether deception falls; positively steer it and test whether deception rises; patch the feature between deceptive and honest contexts and test predicted counterfactual behavior. Add matched controls and downstream mediation tests.</p>
+<h2>A37</h2>
+<p>A full residual state contains many variables. The experiment localizes a high-dimensional causal bottleneck but does not say which feature or computation inside it matters or how downstream computation uses it.</p>
+<h2>A38</h2>
+<p>Decompose the residual state: patch heads and MLPs writing into it, inspect candidate features, trace where the information goes next, and test edge-level mediation.</p>
+<h2>A39</h2>
+<p>Redundancy, distributed representation, synergistic interaction, or a functionally interchangeable head family.</p>
+<h2>A40</h2>
+<p>Tuned lens can infer the final answer from early predictive information because its objective is final-output prediction. J-Lens may preserve visibility of intermediate verbalizable states because it is built from averaged downstream Jacobians.</p>
+<h2>A41</h2>
+<p>Test broader causal mediation: trace upstream country representation into the MLP and downstream answer retrieval out of it; compare targeted weight edits with activation patches; test whether alternate pathways can retrieve the fact when the MLP is ablated; examine generalization to related facts.</p>
+<h2>A42</h2>
+<p>Measure likelihood/perplexity, representation distances, or classifier distinguishability of hybrids; use multiple corruption schemes; prefer matched natural prompts; test whether localization is stable across them.</p>
+<h2>A43</h2>
+<p>The label may be wrong; the feature may be correlational; intervention scale may be wrong; the decoder direction may not be the causal direction; another feature may compensate; reconstruction may be imperfect; the model may only use the feature in specific contexts.</p>
+<h2>A44</h2>
+<p>Low average error can hide a tiny, rare, high-impact residual component. Behaviorally crucial directions need not explain much total variance.</p>
+<h2>A45</h2>
+<p>Change names, syntax, token positions, distractor count, sequence length, language, and task structure; test intervention predictions; compare full-model and circuit behavior where the original algorithm should fail.</p>
+<hr />
+<h1>42. Rapid-fire traps</h1>
+<p>Be ready for these.</p>
+<h3>&quot;You found a probe. So the model knows it?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;I would phrase that as 'the information is decodable.' I would need causal intervention before claiming the representation is used.&quot;</p>
+</blockquote>
+<h3>&quot;This head attends to the right token. Isn't that enough?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;No. I also need to inspect what its OV circuit writes and whether removing or patching that write changes behavior.&quot;</p>
+</blockquote>
+<h3>&quot;The SAE feature is interpretable. Why not call it ground truth?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;Because sparse coding is a learned approximation. Feature splitting, absorption, reconstruction error, and mismatch between human semantic coherence and model-native computation all remain possible.&quot;</p>
+</blockquote>
+<h3>&quot;Ablating the component does nothing, so it's irrelevant?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;Not necessarily. Redundancy can hide necessity. I would test groups, noising patches, and downstream mediation.&quot;</p>
+</blockquote>
+<h3>&quot;Why not just use the tuned lens?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;It is excellent for decoding latent final predictions, but if I care about intermediate computation, its final-output objective can cause it to skip ahead. J-Lens and causal interventions answer different questions.&quot;</p>
+</blockquote>
+<h3>&quot;Why is J-Lens called causal?&quot;</h3>
+<p>Say:</p>
+<blockquote>
+<p>&quot;Its layer map is built from Jacobians, i.e. the model's first-order response of later residual states to perturbations of the intermediate state. But it remains a linearized and averaged causal approximation, not a complete nonlinear causal model.&quot;</p>
+</blockquote>
+<hr />
+<h1>43. Research taste questions</h1>
+<p>Interpretability judgment matters more than vocabulary.</p>
+<h2>What is the biggest bottleneck in mechanistic interpretability?</h2>
+<p>Possible thoughtful answer:</p>
+<blockquote>
+<p>Scalability is not just computational. The deeper problem is finding the right ontology. We can now extract millions of sparse features and build large attribution graphs, but a human-readable feature is not automatically the model's computational primitive. Faithfulness, feature completeness, nonlinear interactions, and abstraction level remain central challenges.</p>
+</blockquote>
+<h2>What would make SAEs scientifically convincing?</h2>
+<p>Good ingredients:</p>
+<ul>
+<li>high reconstruction fidelity;</li>
+<li>causal interventions;</li>
+<li>stability across SAE training seeds/scales;</li>
+<li>predictable feature composition;</li>
+<li>recovery of known toy-model ground truth;</li>
+<li>downstream circuit faithfulness;</li>
+<li>evidence important computation is not concentrated in reconstruction error.</li>
+</ul>
+<h2>What interpretability result would surprise you?</h2>
+<p>A strong answer should be falsifiable.</p>
+<p>Example:</p>
+<blockquote>
+<p>I would be surprised if a small, context-invariant feature dictionary plus mostly linear feature interactions explained essentially all frontier-model reasoning. Current evidence suggests useful sparse structure, but feature splitting, attention routing, context dependence, and nonlinear interactions make a fully static ontology unlikely.</p>
+</blockquote>
+<h2>When is black-box behavioral science preferable?</h2>
+<p>When:</p>
+<ul>
+<li>the internal method is too expensive;</li>
+<li>behavior itself answers the decision-relevant question;</li>
+<li>internals are unavailable;</li>
+<li>the interpretability method introduces stronger assumptions than the behavioral experiment.</li>
+</ul>
+<p>Mechanistic interpretability is not automatically superior to good experimental science.</p>
+<hr />
+<h1>44. Reading list: core foundations</h1>
+<h2>Transformer circuits</h2>
+<p><strong>A Mathematical Framework for Transformer Circuits</strong><br />
+https://transformer-circuits.pub/2021/framework/index.html</p>
+<p><strong>In-context Learning and Induction Heads</strong><br />
+https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html</p>
+<p><strong>Toy Models of Superposition</strong><br />
+https://transformer-circuits.pub/2022/toy_model/index.html</p>
+<h2>Canonical circuit study</h2>
+<p><strong>Interpretability in the Wild: a Circuit for Indirect Object Identification in GPT-2 Small</strong><br />
+https://arxiv.org/abs/2211.00593</p>
+<h2>Activation patching</h2>
+<p><strong>Towards Best Practices of Activation Patching in Language Models</strong><br />
+https://arxiv.org/abs/2309.16042</p>
+<p><strong>How to Use and Interpret Activation Patching</strong><br />
+https://arxiv.org/abs/2404.15255</p>
+<h2>Lenses</h2>
+<p><strong>Eliciting Latent Predictions from Transformers with the Tuned Lens</strong><br />
+https://arxiv.org/abs/2303.08112</p>
+<p><strong>Verbalizable Representations Form a Global Workspace in Language Models — J-Lens</strong><br />
+https://transformer-circuits.pub/2026/workspace/index.html</p>
+<h2>Sparse features</h2>
+<p><strong>Towards Monosemanticity: Decomposing Language Models With Dictionary Learning</strong><br />
+https://transformer-circuits.pub/2023/monosemantic-features/</p>
+<p><strong>Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet</strong><br />
+https://transformer-circuits.pub/2024/scaling-monosemanticity/</p>
+<h2>Circuit tracing</h2>
+<p><strong>Circuit Tracing: Revealing Computational Graphs in Language Models</strong><br />
+https://transformer-circuits.pub/2025/attribution-graphs/methods.html</p>
+<p><strong>On the Biology of a Large Language Model</strong><br />
+https://transformer-circuits.pub/2025/attribution-graphs/biology.html</p>
+<h2>Newer representation methods</h2>
+<p><strong>Natural Language Autoencoders Produce Unsupervised Interpretable Representations</strong><br />
+https://transformer-circuits.pub/2026/nla/</p>
+<p><strong>Sparse Crosscoders for Cross-Layer Features and Model Diffing</strong><br />
+https://transformer-circuits.pub/drafts/crosscoders/index.html</p>
+<hr />
+<h1>45. Additional references</h1>
+<h2>Model editing</h2>
+<p>ROME<br />
+https://arxiv.org/abs/2202.05262</p>
+<p>MEMIT<br />
+https://arxiv.org/abs/2210.07229</p>
+<h2>Tooling</h2>
+<p>TransformerLens<br />
+https://github.com/TransformerLensOrg/TransformerLens</p>
+<p>Tuned Lens code<br />
+https://github.com/AlignmentResearch/tuned-lens</p>
+<p>Neuronpedia<br />
+https://www.neuronpedia.org/</p>
+<h2>Anthropic interpretability index</h2>
+<p>Transformer Circuits Thread<br />
+https://transformer-circuits.pub/</p>
+<hr />
+<h1>46. Seven-day study plan</h1>
+<h2>Day 1 — Transformer mechanics</h2>
+<p>Master:</p>
+<ul>
+<li>residual stream;</li>
+<li>attention equations;</li>
+<li>QK / OV;</li>
+<li>MLPs;</li>
+<li>unembedding;</li>
+<li>logit differences;</li>
+<li>DLA.</li>
+</ul>
+<p>Goal: derive the equations without notes.</p>
+<h2>Day 2 — Causal localization</h2>
+<p>Master:</p>
+<ul>
+<li>ablation;</li>
+<li>activation patching;</li>
+<li>normalized recovery;</li>
+<li>noising versus denoising;</li>
+<li>corruption design;</li>
+<li>path patching.</li>
+</ul>
+<p>Goal: design a clean experiment from scratch.</p>
+<h2>Day 3 — Circuits</h2>
+<p>Study:</p>
+<ul>
+<li>IOI;</li>
+<li>induction heads;</li>
+<li>head composition;</li>
+<li>necessity/sufficiency;</li>
+<li>circuit generalization.</li>
+</ul>
+<p>Goal: explain why a collection of important heads is not yet a circuit.</p>
+<h2>Day 4 — Representation decomposition</h2>
+<p>Master:</p>
+<ul>
+<li>superposition;</li>
+<li>polysemanticity;</li>
+<li>SAEs;</li>
+<li>feature splitting/absorption;</li>
+<li>steering;</li>
+<li>reconstruction error.</li>
+</ul>
+<p>Goal: explain both the promise and limitations of SAEs.</p>
+<h2>Day 5 — Lenses</h2>
+<p>Derive and compare:</p>
+<p><div class="math display">\[
+W_Uh_\ell
+\]</div></p>
+<p><div class="math display">\[
+W_U(A_\ell h_\ell+b_\ell)
+\]</div></p>
+<p><div class="math display">\[
+W_UJ_\ell h_\ell.
+\]</div></p>
+<p>Goal: explain logit lens, tuned lens, and J-Lens from first principles.</p>
+<h2>Day 6 — Frontier methods</h2>
+<p>Read:</p>
+<ul>
+<li>circuit tracing;</li>
+<li>attribution graphs;</li>
+<li>crosscoders;</li>
+<li>NLAs;</li>
+<li>J-space.</li>
+</ul>
+<p>Goal: identify the main unresolved scientific assumptions in each method.</p>
+<h2>Day 7 — Self-test</h2>
+<p>Do three rounds:</p>
+<ol>
+<li>20 rapid-fire conceptual questions.</li>
+<li>5 derivations reproduced from scratch.</li>
+<li>3 open-ended experiment-design questions.</li>
+</ol>
+<p>For every answer, force yourself to include:</p>
+<blockquote>
+<p><strong>claim → evidence → limitation → next experiment</strong></p>
+</blockquote>
+<p>That pattern alone will substantially sharpen your interpretability reasoning.</p>
+<hr />
+<h1>47. Final cheat sheet</h1>
+<h2>Probe</h2>
+<p><div class="math display">\[
+\hat y=\sigma(w^\top h+b)
+\]</div></p>
+<p><strong>Means:</strong> information is decodable.<br />
+<strong>Does not mean:</strong> model uses it.</p>
+<h2>Direct logit attribution</h2>
+<p><div class="math display">\[
+\operatorname{DLA}_i
+=
+\langle c_i,W_U[y^+]-W_U[y^-]\rangle
+\]</div></p>
+<p><strong>Means:</strong> direct output-direction contribution.<br />
+<strong>Misses:</strong> mediated downstream effects.</p>
+<h2>Activation patching</h2>
+<p><div class="math display">\[
+R
+=
+\frac{m_p-m_r}{m_c-m_r}
+\]</div></p>
+<p><strong>Means:</strong> causal recovery under a chosen counterfactual.<br />
+<strong>Watch:</strong> corruption and off-manifold effects.</p>
+<h2>SAE</h2>
+<p><div class="math display">\[
+f=\operatorname{ReLU}(W_{\text{enc}}x+b)
+\]</div></p>
+<p><div class="math display">\[
+\hat x=W_{\text{dec}}f+b_{\text{dec}}
+\]</div></p>
+<p><div class="math display">\[
+\mathcal L
+=
+\|x-\hat x\|_2^2+\lambda\|f\|_1
+\]</div></p>
+<p><strong>Goal:</strong> sparse latent decomposition.<br />
+<strong>Watch:</strong> reconstruction error, splitting, absorption, faithfulness.</p>
+<h2>Logit lens</h2>
+<p><div class="math display">\[
+p_\ell
+=
+\operatorname{softmax}
+(W_U\operatorname{Norm}(h_\ell))
+\]</div></p>
+<p><strong>Assumption:</strong> downstream transformation is approximately identity.</p>
+<h2>Tuned lens</h2>
+<p><div class="math display">\[
+p_\ell
+=
+\operatorname{softmax}
+(W_U\operatorname{Norm}(A_\ell h_\ell+b_\ell))
+\]</div></p>
+<p><strong>Goal:</strong> decode eventual prediction.</p>
+<h2>J-Lens</h2>
+<p><div class="math display">\[
+J_\ell
+=
+\mathbb E_{\text{prompt},t,t'\ge t}
+\left[
+\frac{\partial h_{L,t'}}
+{\partial h_{\ell,t}}
+\right]
+\]</div></p>
+<p><div class="math display">\[
+p_\ell
+=
+\operatorname{softmax}
+(W_U\operatorname{Norm}(J_\ell h_\ell))
+\]</div></p>
+<p><strong>Goal:</strong> decode generally verbalizable directions using an averaged first-order causal map.</p>
+<h2>First-order attribution</h2>
+<p><div class="math display">\[
+\Delta m
+\approx
+\nabla_a m^\top\Delta a
+\]</div></p>
+<p><strong>Strength:</strong> cheap.<br />
+<strong>Weakness:</strong> local linear approximation.</p>
+<hr />
+<h1>48. The answer pattern to internalize</h1>
+<p>When asked about almost any interpretability method, answer in this order:</p>
+<h3>1. Definition</h3>
+<p>What mathematical operation does the method perform?</p>
+<h3>2. Claim</h3>
+<p>What does a positive result actually establish?</p>
+<h3>3. Assumption</h3>
+<p>What has to be true for that inference to be valid?</p>
+<h3>4. Failure mode</h3>
+<p>How could the result be misleading?</p>
+<h3>5. Causal follow-up</h3>
+<p>What intervention would strengthen the claim?</p>
+<p>If you consistently reason at this level, you will sound like someone who can <strong>do interpretability research</strong>, not merely someone who has read interpretability papers.</p>
+<h1>49. Mathematical prerequisites: calculus, linear algebra, attention math</h1>
+<p>The mechanistic-interpretability literature assumes fluency with basic calculus, linear algebra, and the mathematics behind attention. This section collects the essentials.</p>
+<p>Primary reference: https://transformer-circuits.pub/2021/framework/index.html</p>
+<h2>49.1 Calculus essentials</h2>
+<p>For a vector function <span class="math inline">\(f:\mathbb{R}^n\to\mathbb{R}^m\)</span>, the Jacobian is</p>
+<p><div class="math display">\[
+J_{ij}=\frac{\partial f_i}{\partial x_j},
+\qquad
+J\in\mathbb{R}^{m\times n}.
+\]</div></p>
+<p>For a small perturbation <span class="math inline">\(\delta x\)</span>,</p>
+<p><div class="math display">\[
+f(x+\delta x)\approx f(x)+J\delta x.
+\]</div></p>
+<p>For a scalar metric <span class="math inline">\(m(x)\)</span>, the gradient is</p>
+<p><div class="math display">\[
+\nabla_x m
+=
+\begin{bmatrix}
+\partial m/\partial x_1\\
+\vdots\\
+\partial m/\partial x_n
+\end{bmatrix}.
+\]</div></p>
+<p>The directional derivative along <span class="math inline">\(v\)</span> is</p>
+<p><div class="math display">\[
+D_v m=\nabla_x m^\top v.
+\]</div></p>
+<p>This is the mathematical idea behind first-order attribution:</p>
+<p><div class="math display">\[
+\Delta m\approx\nabla_a m^\top\Delta a.
+\]</div></p>
+<h3>Quiz</h3>
+<p><strong>Why is a Jacobian natural for J-Lens?</strong></p>
+<details><summary>Answer</summary>
+J-Lens asks how a perturbation to an intermediate residual state changes a later residual state. The Jacobian is exactly the first-order linear map between those perturbations.
+</details>
+
+<p><strong>Why can a first-order approximation fail for a large patch?</strong></p>
+<details><summary>Answer</summary>
+Because a large intervention can change nonlinear gates, attention patterns, or higher-order interactions. A Jacobian is a local approximation around the point at which it is evaluated.
+</details>
+
+<h2>49.2 Linear algebra essentials</h2>
+<p>Be fluent with vector/matrix shapes, dot products, norms, projections, basis changes, rank, pseudoinverses, and the conceptual meaning of SVD.</p>
+<p>Projection of <span class="math inline">\(x\)</span> onto a nonzero direction <span class="math inline">\(v\)</span>:</p>
+<p><div class="math display">\[
+\operatorname{proj}_v(x)
+=
+\frac{x^\top v}{v^\top v}v.
+\]</div></p>
+<p>Removing that direction:</p>
+<p><div class="math display">\[
+x_\perp=x-\operatorname{proj}_v(x).
+\]</div></p>
+<p>Shape reasoning example:</p>
+<p><div class="math display">\[
+X\in\mathbb{R}^{T\times d_{\text{model}}},
+\qquad
+W_Q\in\mathbb{R}^{d_{\text{model}}\times d_h}
+\]</div></p>
+<p>implies</p>
+<p><div class="math display">\[
+Q=XW_Q\in\mathbb{R}^{T\times d_h}.
+\]</div></p>
+<p>Then, if <span class="math inline">\(K\in\mathbb{R}^{T\times d_h}\)</span>,</p>
+<p><div class="math display">\[
+QK^\top\in\mathbb{R}^{T\times T}.
+\]</div></p>
+<h3>Quiz</h3>
+<p><strong>If <span class="math inline">\(A\in\mathbb{R}^{5\times7}\)</span> and <span class="math inline">\(x\in\mathbb{R}^7\)</span>, what is the shape of <span class="math inline">\(Ax\)</span>?</strong></p>
+<details><summary>Answer</summary>
+<span class="math inline">\(Ax\in\mathbb{R}^5\)</span>.
+</details>
+
+<p><strong>What is the geometric meaning of direct logit attribution?</strong></p>
+<details><summary>Answer</summary>
+It is the dot product between a component's residual-stream write and the output direction that separates the preferred token from the contrast token.
+</details>
+
+<h2>49.3 Attention math checklist</h2>
+<p>Be able to derive from memory:</p>
+<p><div class="math display">\[
+Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V
+\]</div></p>
+<p><div class="math display">\[
+S=\frac{QK^\top}{\sqrt{d_h}}+M
+\]</div></p>
+<p><div class="math display">\[
+A=\operatorname{softmax}_{\mathrm{row}}(S)
+\]</div></p>
+<p><div class="math display">\[
+H=AVW_O.
+\]</div></p>
+<p>Explain every term:</p>
+<ul>
+<li><span class="math inline">\(Q\)</span>: what the destination position is looking for.</li>
+<li><span class="math inline">\(K\)</span>: what each source position advertises.</li>
+<li><span class="math inline">\(QK^\top\)</span>: query-key compatibility.</li>
+<li><span class="math inline">\(1/\sqrt{d_h}\)</span>: stabilizes the score scale.</li>
+<li><span class="math inline">\(M\)</span>: the causal mask.</li>
+<li><span class="math inline">\(A\)</span>: normalized routing weights.</li>
+<li><span class="math inline">\(V\)</span>: information available to transmit.</li>
+<li><span class="math inline">\(W_O\)</span>: maps the head result back into residual-stream coordinates.</li>
+</ul>
+<h3>Quiz</h3>
+<p><strong>If one attention weight is nearly 1, can you conclude that source token determines the output?</strong></p>
+<details><summary>Answer</summary>
+No. The value vector may be unimportant, the head may write in an irrelevant direction, or downstream components may ignore or cancel the write.
+</details>
+
+<p><strong>Why divide scores by <span class="math inline">\(\sqrt{d_h}\)</span>?</strong></p>
+<details><summary>Answer</summary>
+If query and key coordinates have roughly unit variance, their dot-product variance grows with <span class="math inline">\(d_h\)</span>. Dividing by <span class="math inline">\(\sqrt{d_h}\)</span> keeps score magnitudes more stable and avoids excessive softmax saturation.
+</details>
+
+<h1>50. Readiness checklist</h1>
+<p>You should be able to do these without notes:</p>
+<ul>
+<li>derive attention from <span class="math inline">\(Q,K,V\)</span> through <span class="math inline">\(AVW_O\)</span>;</li>
+<li>infer tensor shapes;</li>
+<li>compute a projection;</li>
+<li>explain a Jacobian and directional derivative;</li>
+<li>derive first-order attribution;</li>
+<li>compare logit lens, tuned lens, and J-Lens;</li>
+<li>design a clean activation-patching experiment with a matched control;</li>
+<li>state the evidence hierarchy from observation to mechanistic explanation.</li>
+</ul>
+
+</main>
+</div>
+<script>
+const toc=document.getElementById('toc');
+[...document.querySelectorAll('main h1,main h2,main h3')].forEach((h,i)=>{
+ if(!h.id)h.id='section-'+i;
+ const a=document.createElement('a');a.href='#'+h.id;a.textContent=h.textContent;
+ if(h.tagName==='H3')a.style.paddingLeft='14px';
+ if(h.tagName==='H1')a.style.fontWeight='700';
+ toc.appendChild(a);
+});
+</script>
+</body>
+</html>

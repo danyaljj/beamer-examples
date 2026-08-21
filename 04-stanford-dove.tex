@@ -1,0 +1,85 @@
+% ============================================================
+% Example 4: Stanford-red on "dove" (clean B/W/gray) theme
+% Based on the user's template, fleshed out to a full deck.
+% Compile: pdflatex 04-stanford-dove.tex  (run twice)
+% ============================================================
+\documentclass{beamer}
+
+% Standard clean theme setup
+\usetheme{default}
+\usecolortheme{dove}           % Clean black/white/gray tone
+\usefonttheme[onlymath]{serif} % Classic math fonts
+
+% Remove unnecessary noise
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number] % Simple page numbers
+\setbeamercovered{transparent}
+
+% Color adjustments for Stanford/Academic look
+\definecolor{stanfordred}{RGB}{140, 21, 21}
+\setbeamercolor{structure}{fg=stanfordred}
+
+\usepackage{booktabs}
+
+\title{A Clean Academic Talk}
+\subtitle{Stanford-red accent on a dove (grayscale) base}
+\author{Daniel K.}
+\institute{Johns Hopkins University}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Example Slide}
+  \begin{itemize}
+    \item Core concept or definition
+    \item Mathematical formulation: $f(x) = \sum_{i} w_i \phi_i(x)$
+    \item Key takeaway point
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Blocks in the theme}
+  \begin{block}{Definition}
+    A function $f$ is \emph{convex} if for all $x,y$ and $\lambda\in[0,1]$,
+    \[
+      f(\lambda x + (1-\lambda)y) \le \lambda f(x) + (1-\lambda) f(y).
+    \]
+  \end{block}
+  \begin{alertblock}{Watch out}
+    Convexity of the loss does not imply convexity in the parameters.
+  \end{alertblock}
+  \begin{exampleblock}{Example}
+    The squared loss $\tfrac12\|Xw - y\|^2$ is convex in $w$.
+  \end{exampleblock}
+\end{frame}
+
+\begin{frame}{Incremental reveal}
+  The \texttt{dove} color theme renders covered items in gray
+  (\texttt{setbeamercovered\{transparent\}}):
+  \begin{itemize}
+    \item<1-> First this point appears,
+    \item<2-> then this one,
+    \item<3-> and finally this.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{A table}
+  \begin{table}
+    \centering
+    \begin{tabular}{lcc}
+      \toprule
+      Method & Error $\downarrow$ & Time (s) \\
+      \midrule
+      Baseline & 0.184 & 12.3 \\
+      Ours     & \textbf{0.096} & 13.1 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vfill
+  \centering\footnotesize The red accent is reserved for \structure{structure} only.
+\end{frame}
+
+\end{document}

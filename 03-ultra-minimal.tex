@@ -1,0 +1,84 @@
+% ============================================================
+% Example 3: Ultra-minimal — near-blank canvas
+% No footer, no title bars, generous whitespace, one accent.
+% Good for design/ML talks where figures dominate.
+% Compile: pdflatex 03-ultra-minimal.tex  (run twice)
+% ============================================================
+\documentclass[12pt,aspectratio=169]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{tikz}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{}          % nothing at the bottom
+\setbeamercolor{normal text}{fg=black!85}
+\setbeamercolor{frametitle}{fg=black}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+
+\definecolor{accent}{RGB}{200,60,55}    % single warm red accent
+
+% frametitle: no rule, just breathing room
+\setbeamertemplate{frametitle}{%
+  \vspace{1.2em}\hspace{0.2em}\insertframetitle\par\vspace{0.4em}%
+}
+\setbeamersize{text margin left=2.2em,text margin right=2.2em}
+\setbeamertemplate{itemize items}{\color{accent}\raisebox{0.15ex}{\scriptsize$\bullet$}}
+
+\newcommand{\hl}[1]{{\color{accent}#1}}
+
+\begin{document}
+
+% --- Title as a single centered statement ---
+\begin{frame}[plain]
+  \centering
+  \vfill
+  {\LARGE\bfseries Less, but better.}\\[1.2em]
+  {\large A talk about \hl{minimalist} slide design}\\[2em]
+  {\small Daniel K. \quad$\cdot$\quad \today}
+  \vfill
+\end{frame}
+
+\begin{frame}{One idea}
+  \vfill
+  \Large
+  Each slide should be readable from the \hl{back row}
+  in under \hl{ten seconds}.
+  \vfill
+\end{frame}
+
+\begin{frame}{Three principles}
+  \vspace{1em}
+  \Large
+  \begin{itemize}
+    \setlength\itemsep{1.2em}
+    \item Remove everything that isn't load-bearing.
+    \item Use \hl{one} accent color, consistently.
+    \item Let whitespace group things.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{A figure, front and center}
+  \centering
+  \vspace{0.5em}
+  \begin{tikzpicture}[scale=1.1]
+    \draw[->,thick,black!60] (0,0) -- (6,0) node[right]{iterations};
+    \draw[->,thick,black!60] (0,0) -- (0,3.4) node[above]{loss};
+    \draw[accent,very thick] plot[smooth,domain=0.2:5.8]
+      (\x, {2.8*exp(-0.55*\x)+0.25});
+  \end{tikzpicture}
+  \\[0.6em]
+  \small Training converges smoothly; \hl{no early stopping needed}.
+\end{frame}
+
+\begin{frame}[plain]
+  \centering
+  \vfill
+  {\Huge\bfseries Thank you.}\\[1em]
+  {\large \hl{danielk@jhu.edu}}
+  \vfill
+\end{frame}
+
+\end{document}

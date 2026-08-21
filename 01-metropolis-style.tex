@@ -1,0 +1,111 @@
+% ============================================================
+% Example 1: Metropolis-inspired minimalist theme
+% Clean, sans-serif, no shadows/gradients. Self-contained
+% (does not require the external `metropolis` package).
+% Compile: pdflatex 01-metropolis-style.tex  (run twice)
+% ============================================================
+\documentclass[11pt,aspectratio=169]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{appendixnumberbeamer}
+
+% ---- Minimalist theme setup ----
+\usetheme{default}
+\usecolortheme{default}
+\useinnertheme{default}
+\useoutertheme{default}
+
+\setbeamertemplate{navigation symbols}{}   % kill nav clutter
+\setbeamertemplate{itemize items}{--}       % dashes, not bullets
+\setbeamercolor{frametitle}{fg=black}
+\setbeamercolor{title}{fg=black}
+\setbeamercolor{structure}{fg=black!80}
+\setbeamerfont{frametitle}{series=\bfseries,size=\large}
+\setbeamerfont{title}{series=\bfseries,size=\LARGE}
+\setbeamertemplate{frametitle}{%
+  \vspace{0.6em}\insertframetitle\par
+  \vspace{-0.3em}{\color{black!20}\rule{\textwidth}{0.6pt}}%
+}
+
+% thin progress-style footline: section + page number
+\setbeamertemplate{footline}{%
+  \hfill\usebeamerfont{page number in head/foot}%
+  \color{black!50}\scriptsize\insertframenumber\,/\,\inserttotalframenumber\hspace*{1.2em}\vspace*{0.6em}%
+}
+
+\title{A Minimalist Academic Talk}
+\subtitle{Metropolis-inspired, sans-serif, no chrome}
+\author{Daniel K.}
+\institute{Johns Hopkins University}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+\begin{frame}{Motivation}
+  \begin{itemize}
+    \item Slides should carry \textbf{one idea per frame}.
+    \item Type does the work; color is used sparingly.
+    \item No gradients, shadows, or 3D bevels.
+  \end{itemize}
+  \vfill
+  \begin{quote}
+    ``Perfection is achieved not when there is nothing more to add,
+    but when there is nothing left to take away.''
+  \end{quote}
+\end{frame}
+
+\begin{frame}{Two-column layout}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Method}
+      \begin{itemize}
+        \item Assumption A
+        \item Assumption B
+        \item Estimator $\hat\theta$
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Result}
+      \[
+        \hat\theta \;\xrightarrow{p}\; \theta_0,
+        \qquad \sqrt{n}\,(\hat\theta-\theta_0)\Rightarrow \mathcal N(0,\Sigma).
+      \]
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{A clean table}
+  \begin{table}
+    \centering
+    \begin{tabular}{lcc}
+      \toprule
+      Model & Accuracy & Params \\
+      \midrule
+      Baseline    & 0.812 & 12M \\
+      Ours        & \textbf{0.947} & 11M \\
+      Ablation    & 0.903 & 11M \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vfill
+  \footnotesize Fewer rules, more whitespace: only \texttt{booktabs} lines.
+\end{frame}
+
+{
+\setbeamertemplate{footline}{}
+\begin{frame}[plain]
+  \centering
+  \vfill
+  {\Huge\bfseries Questions?}
+  \vfill
+\end{frame}
+}
+
+\end{document}

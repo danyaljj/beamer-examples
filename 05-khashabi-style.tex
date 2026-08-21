@@ -1,0 +1,101 @@
+% ============================================================
+% Example 5: demo of the reusable `khashabi` theme package.
+% All styling lives in khashabi.sty — this file just uses it.
+% Compile: pdflatex 05-khashabi-style.tex  (run twice)
+% ============================================================
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{khashabi}   % royal-blue title, charcoal titles, callouts, bubbles, ...
+% Options:  \usepackage[nopagenumber]{khashabi}
+%           \usepackage[logo=path/to/logo.pdf]{khashabi}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\title{A Clean Academic Talk}
+\author{Daniel Khashabi}
+\institute{Johns Hopkins University}
+
+\begin{document}
+
+\begin{frame}[plain]\titlepage\end{frame}
+
+% --- section-divider look: big centered title, empty body ---
+\begin{frame}{``Compaction'' --- defining it}\end{frame}
+
+% --- emphatic centered element ---
+\begin{frame}{The challenge: limited context length}
+  \vfill
+  \centering{\color{accentgreen}\fontsize{72}{72}\selectfont\bfseries \$\,\$\,\$}
+  \vfill
+\end{frame}
+
+% --- colored process boxes with a fat arrow ---
+\begin{frame}{Reasoning Stack}
+  \begin{itemize}\item Almost all reasoning models follow this recipe:\end{itemize}
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+    box/.style={rounded corners=3pt,fill=jhublue,text=white,font=\LARGE,
+      minimum width=3.6cm,minimum height=1.7cm,align=center},
+    fatarrow/.style={single arrow,fill=softarrow,minimum height=1.1cm,
+      minimum width=0.7cm,single arrow head extend=2.2mm,inner sep=3pt}]
+    \node[box] (a) {Pre-training};
+    \node[fatarrow,right=0.7cm of a] (ar) {};
+    \node[box,right=0.7cm of ar] (b) {Post-training};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% --- gray + cream "LM" box diagram ---
+\begin{frame}{Reasoning Stack: (1) Next-Token Prediction}
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+    gbox/.style={rounded corners=3pt,fill=boxgray,text=charcoal,align=center,
+      font=\small,minimum height=1.3cm,inner sep=8pt},
+    arr/.style={-{Stealth[length=3.5mm]},softarrow,line width=2pt}]
+    \node[gbox,text width=3.1cm] (in) {Johns Hopkins\\University is in \rule{1cm}{0.4pt}.};
+    \node[rounded corners=6pt,fill=cream,draw=creamline,line width=1.2pt,
+      minimum width=2cm,minimum height=1.3cm,font=\LARGE\bfseries,text=charcoal,
+      right=1.1cm of in] (lm) {LM};
+    \node[gbox,right=1.1cm of lm] (out) {Baltimore};
+    \draw[arr] (in) -- (lm); \draw[arr] (lm) -- (out);
+  \end{tikzpicture}
+  \vfill
+  \citenote{Bengio et al.\ '04,\; Peters et al.\ '18,\; Raffel et al.\ '20,\; Brown et al.\ '20, many others}
+\end{frame}
+
+% --- rounded callout + source line + speech bubbles ---
+\begin{frame}{Callouts, sources, and bubbles}
+  \source{Source: BrowseComp}
+  \begin{callout}\small
+    \textbf{\itshape Input prompt (P):} a rounded light-gray callout box, handy for
+    quoting a problem statement or a model's output verbatim.
+  \end{callout}
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}\footnotesize Default blue speech bubble.\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[bubblegreen]\footnotesize
+        \textbf{\color{accentgreen}Green} bubble for the positive takeaway.\end{bubble}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --- trajectory nodes provided by the theme ---
+\begin{frame}{Trajectory node styles}
+  \vfill\centering
+  \begin{tikzpicture}[node distance=6mm]
+    \node[font=\small\itshape\bfseries] (p){P};
+    \node[junk,right=of p](a){}; \node[junk,right=4mm of a](b){};
+    \node[sumsq,right=4mm of b](s){S}; \node[tgreen,right=4mm of s](c){};
+    \draw[tarr](p)--(a);\draw[tarr](a)--(b);\draw[tarr](b)--(s);\draw[tarr](s)--(c);
+    \node[finalboxok,right=4mm of c]{\ding{51} Correct answer};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\end{document}

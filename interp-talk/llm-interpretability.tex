@@ -1,0 +1,1346 @@
+% =============================================================================
+% LLM Interpretability — a survey talk
+% Built on the `khashabi` minimalist Beamer theme.
+% Content distilled from the "Interpretability — Interview Study Guide"
+% (technical sections 1–9); interview-logistics sections are omitted.
+% Compile:  pdflatex llm-interpretability.tex   (run twice)
+% =============================================================================
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{khashabi}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,overlay-beamer-styles}
+
+\newcommand{\resid}{\mathbf{x}}
+\newcommand{\WU}{W_U}
+
+% footer reference helpers (clickable)
+\newcommand{\ax}[1]{\href{https://arxiv.org/abs/#1}{\color{jhublue!75}arXiv:#1}}
+\newcommand{\tc}[1]{\href{#1}{\color{jhublue!75}transformer-circuits.pub}}
+% attribution line for figures borrowed from the framework paper
+\newcommand{\fwcredit}{Figure: Elhage et al., \emph{A Mathematical Framework for
+  Transformer Circuits} (2021). \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+
+% lecture part divider (blue full-bleed slide, white text)
+\newcommand{\lecturepart}[2]{{%
+  \setbeamercolor{background canvas}{bg=jhublue}%
+  \begin{frame}[plain]
+    \centering\vfill
+    {\color{white!75}\small\bfseries PART #1}\\[0.7em]
+    {\color{white}\Huge\bfseries #2}
+    \vfill
+  \end{frame}}}
+
+\title{Mechanistic Interpretability\\of Language Models}
+\author{Daniel Khashabi}
+\institute{Johns Hopkins University}
+
+\begin{document}
+
+% ----------------------------------------------------------------- Title
+\begin{frame}[plain]\titlepage\end{frame}
+
+% ----------------------------------------------------------------- Spectrum
+\begin{frame}{Interpretability is a spectrum}
+  \emph{``Interpretability''} spans a range --- from explaining \textbf{what} a model
+  does to reverse-engineering \textbf{how} it does it.
+  \vspace{0.6em}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm,
+    tier/.style={rounded corners=2pt,minimum width=2.4cm,minimum height=1.05cm,
+      anchor=south west,align=center},
+    dark/.style={text=white},light/.style={text=charcoal}]
+    \node[tier,fill=jhublue!8,light]  at (0.00,0) {\scriptsize\bfseries Behavioral\\[1pt]\tiny input$\to$output;\\[-1pt]\tiny benchmarks};
+    \node[tier,fill=jhublue!27,light] at (2.55,0) {\scriptsize\bfseries Attribution\\[1pt]\tiny which inputs\\[-1pt]\tiny mattered? saliency};
+    \node[tier,fill=jhublue!46,light] at (5.10,0) {\scriptsize\bfseries Probing\\[1pt]\tiny what is linearly\\[-1pt]\tiny decodable?};
+    \node[tier,fill=jhublue!65,dark]  at (7.65,0) {\scriptsize\bfseries Concept-based\\[1pt]\tiny align to human\\[-1pt]\tiny concepts (TCAV)};
+    \node[tier,fill=jhublue!84,dark]  at (10.20,0){\scriptsize\bfseries Mechanistic\\[1pt]\tiny reverse-engineer\\[-1pt]\tiny the algorithm};
+    % highlight mechanistic
+    \draw[firebrick,line width=1.3pt,rounded corners=2pt] (10.2,-0.06) rectangle ++(2.52,1.17);
+    % axis arrow
+    \draw[-{Stealth[length=3mm]},pagegray,line width=1.4pt] (0,-0.5) -- (12.6,-0.5);
+    \node[font=\scriptsize\color{pagegray},anchor=west] at (0,-0.85)
+      {explains \emph{what} \; $\cdot$ \; correlational \; $\cdot$ \; opaque};
+    \node[font=\scriptsize\color{pagegray},anchor=east] at (12.6,-0.85)
+      {explains \emph{how} \; $\cdot$ \; causal \; $\cdot$ \; transparent};
+  \end{tikzpicture}
+  \vspace{0.9em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Cross-cutting axes:}
+        \emph{local} (one prediction) vs \emph{global} (whole model);
+        \emph{post-hoc} vs \emph{intrinsic} (interpretable-by-design: linear models,
+        attention maps, chain-of-thought).\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}\footnotesize This talk lives at the \textbf{\color{firebrick}right
+        end} --- \textbf{mechanistic interpretability} --- the only tier that makes
+        \emph{causal, mechanism-level} claims about internal computation.\end{bubble}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------- What/why
+\begin{frame}{What is mechanistic interpretability?}
+  \begin{itemize}
+    \item Reverse-engineer the \emph{algorithms} a trained network implements ---
+      not just \emph{what} it predicts, but \emph{how}.
+    \item The safety case: behavioral testing can't tell an aligned model from one
+      that is \emph{aligned-when-observed}. Internals might.\pause
+    \item Two competing framings of the goal (a live split between labs):
+  \end{itemize}
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{bubble}\footnotesize \textbf{Ambitious} --- reverse-engineer circuits,
+        attribution graphs (Anthropic).\end{bubble}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{bubble}[bubblegreen]\footnotesize \textbf{Pragmatic} --- pick problems
+        on the safety critical path; ``Swiss cheese'' of imperfect layers (DeepMind).\end{bubble}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------- Roadmap
+\begin{frame}{Roadmap --- a lecture in six parts}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{description}\small
+        \item[Part I] \textbf{Foundations} --- residual stream, QK/OV, a
+          constructive view of attention, features, superposition.
+        \item[Part II] \textbf{Localization \& causal methods} --- activation \&
+          attribution patching, causal scrubbing, DAS.
+        \item[Part III] \textbf{Circuits \& case studies} --- induction, grokking,
+          IOI, factual recall.
+      \end{description}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{description}\small
+        \item[Part IV] \textbf{Decomposing representations} --- SAEs, transcoders,
+          circuit tracing, the lens family.
+        \item[Part V] \textbf{Evidence \& evaluation} --- the evidence hierarchy;
+          faithful / complete / necessary / sufficient.
+        \item[Part VI] \textbf{Applications, safety \& critique} --- steering,
+          auditing, open problems, research taste.
+      \end{description}
+    \end{column}
+  \end{columns}
+  \vfill
+  \begin{center}\footnotesize\color{pagegray}Each part is roughly one session.\end{center}
+\end{frame}
+
+% ================================================================= PART I
+\lecturepart{I}{Foundations}
+
+% ----------------------------------------------------------------- Residual stream
+\begin{frame}{The residual stream is the central object}
+  Every component \emph{reads} from a per-token vector and \emph{writes} back additively:
+  \[
+    \resid^{(l)} = \resid^{(l-1)} + \sum_{h} h^{(l)}\!\big(\resid^{(l-1)}\big)
+                   + m^{(l)}\!\big(\resid^{(l-1)}\big).
+  \]
+  \pause
+  \begin{itemize}[<+->]
+    \item A \textbf{communication channel}, not a workspace --- components talk by
+      writing into subspaces others read from.
+    \item Additivity $\Rightarrow$ logits \textbf{decompose linearly} per component
+      (up to final LayerNorm): licenses \emph{direct logit attribution}.
+    \item Depth $\neq$ sequential stages: a layer-2 head can write what a layer-9
+      head reads.
+    \item Width $d_{\text{model}}$ is a \textbf{bandwidth bottleneck} --- the setup
+      for superposition.
+  \end{itemize}
+  \citenote{Elhage et al.\ A Mathematical Framework for Transformer Circuits, 2021. \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- residual in code
+\begin{frame}{The residual stream, in code}
+  A transformer block \emph{reads} the stream, then \emph{adds} its output back ---
+  the additive skip connections \textbf{are} the residual stream:
+  \vspace{0.4em}
+  \begin{tcolorbox}[colback=charcoal!95,colframe=charcoal!95,arc=4pt,
+    fontupper=\ttfamily\small\color{white},left=10pt,top=8pt,bottom=8pt]
+    \textcolor{softarrow}{def} TransformerBlock(x):\\
+    \hspace*{2em}x = x + \textcolor{bubblegreen!80!white}{Attention}(x)\hspace*{2em}\textcolor{pagegray}{\# move info between positions}\\
+    \hspace*{2em}x = LayerNorm(x)\\
+    \hspace*{2em}x = x + \textcolor{cream}{MLP}(x)\hspace*{3.7em}\textcolor{pagegray}{\# read/write features at a position}\\
+    \hspace*{2em}\textcolor{softarrow}{return} x
+  \end{tcolorbox}
+  \vspace{0.2em}
+  \begin{itemize}\small
+    \item Every component's output is \emph{added} --- nothing overwrites the stream.
+    \item So the final state is a \textbf{sum} of contributions:
+      $\resid^{(L)} = W_E\,e_{w} + \sum_{\text{heads}}(\cdots) + \sum_{\text{MLPs}}(\cdots)$.
+    \item That additivity is exactly what makes \emph{direct logit attribution} possible.
+  \end{itemize}
+  \citenote{Code after slides for Elhage et al.\ 2021. \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- virtual weights
+\begin{frame}{Virtual weights: components talk across layers}
+  Because every read/write is \emph{linear}, we can ``multiply through'' the residual
+  stream: any two components are connected by an \textbf{implicit ``virtual weight''}
+  --- a product of their projection matrices --- even across non-adjacent layers.
+  \extfig[0.9\linewidth]{figures/fw-virtual-weights.png}{\fwcredit}
+\end{frame}
+
+% ----------------------------------------------------------------- zero-layer
+\begin{frame}{A zero-layer transformer \emph{is} a bigram model}
+  % PRESENTER NOTE: In Elhage et al.'s convention a zero-layer transformer models
+  % BIGRAMS (current token -> next). The unigram is the bias-only degenerate case.
+  % If you prefer the "zero-layer = unigram" framing from the outline, relabel here.
+  No attention, no MLP --- the residual at position $t$ is just the token embedding:
+  \[ \resid_t = W_E\,\mathrm{onehot}(w_t). \]
+  Apply the unembedding to read out next-token logits:
+  \[ \boldsymbol{\ell}_t = \WU\,\resid_t = \underbrace{\WU W_E}_{\textstyle B\,\in\,\mathbb{R}^{V\times V}}\mathrm{onehot}(w_t)
+     = B_{:,\,w_t}. \]
+  \begin{itemize}
+    \item $B = \WU W_E$ is a \textbf{lookup table}: column $w_t$ gives the logits over the next token.
+    \item Cross-entropy training drives $\mathrm{softmax}(B_{:,w_t}) \to P(\cdot\mid w_t)$ ---
+      the empirical \textbf{bigram} distribution.
+  \end{itemize}
+  \begin{bubble}[boxgray]\footnotesize 0 layers of compute buys exactly \emph{one}
+  token of context. The even-simpler bias-only model $\boldsymbol{\ell}=b$ ignores the
+  current token $\Rightarrow$ \textbf{unigram}.\end{bubble}
+  \citenote{Elhage et al.\ A Mathematical Framework for Transformer Circuits, 2021. \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- QK / OV
+\begin{frame}{Attention = two independent circuits}
+  For a single head (dropping the head index):
+  \[
+    h(X) = \underbrace{A}_{\text{where}}\,(X W_V)\,W_O,
+    \qquad
+    A = \mathrm{softmax}\!\Big(\tfrac{1}{\sqrt{d_h}}\,X\,W_Q W_K^{\!\top} X^{\!\top}\Big).
+  \]
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize
+        \textbf{QK circuit} $W_Q W_K^{\!\top}$ --- decides \emph{where} attention
+        goes (the pattern).\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize
+        \textbf{OV circuit} $W_V W_O$ --- decides \emph{what} is moved, once the
+        pattern is fixed.\end{bubble}
+    \end{column}
+  \end{columns}
+  \vspace{0.5em}
+  Each is rank-$\le d_h$: a head operates on the full stream but reads/writes only
+  a $d_h$-dimensional subspace. Heads are \textbf{independently additive} ---
+  concatenating heads and applying the fused $W_O$ equals summing per-head writes,
+  $\;\mathrm{Attn}(X)=\sum_h A^h(XW_V^h)W_O^h$ --- so splitting into heads
+  \emph{partitions} capacity, it doesn't add it.
+  \citenote{Elhage et al.\ A Mathematical Framework for Transformer Circuits, 2021. \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- one-layer
+\begin{frame}{A one-layer transformer: bigrams $+$ skip-trigrams}
+  Because the residual stream is additive, the logits split into two paths:
+  \[ \boldsymbol{\ell} = \underbrace{\WU W_E\,\resid}_{\text{direct path: bigram}}
+     \;+\; \underbrace{\WU\,\big(\text{attention output}\big)}_{\text{uses context}}. \]
+  The attention path lets a head look \emph{back} and copy --- implementing
+  \textbf{skip-trigrams} $[A]\dots[B]\dots[A]\to$ predict $[B]$ (QK picks \emph{where},
+  OV picks \emph{what}).
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[bubblegreen]\footnotesize \textbf{Example (copying):}
+        ``\ldots Mrs.\ Dursley \ldots Mrs.\ \rule{0.9cm}{0.4pt}'' $\to$ \emph{Dursley}.\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Skip-trigram ``bug'':} one layer
+        captures (source, dest) pairs but not their \emph{conjunction} --- so it can
+        misfire. Fixing this needs \textbf{composition} across two layers
+        $\to$ induction heads.\end{bubble}
+    \end{column}
+  \end{columns}
+  \citenote{Elhage et al.\ A Mathematical Framework for Transformer Circuits, 2021. \tc{https://transformer-circuits.pub/2021/framework/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- path expansion
+\begin{frame}{The transformer as a sum over paths}
+  Freeze the attention patterns $A^h$ and the whole network becomes \emph{linear} ---
+  the token-to-logit map expands into a \textbf{direct path} plus one term per head:
+  \[ T = \mathrm{Id}\otimes W_U W_E \;+\; \sum_{h\in H} A^h \otimes \big(W_U\,W_{OV}^h\,W_E\big). \]
+  \extfig[0.92\linewidth]{figures/fw-path-expansion.png}{\fwcredit}
+\end{frame}
+
+% ----------------------------------------------------------------- OV eigenvalues
+\begin{frame}{Detecting copying: OV-circuit eigenvalues}
+  A head \textbf{copies} when its OV circuit $W_U W_{OV}^h W_E$ has (mostly)
+  \emph{positive} eigenvalues --- ``attend to a token $\to$ raise that same token's
+  logit.'' The summary statistic $\sum_i\lambda_i / \sum_i|\lambda_i|$ near $1$ flags it.
+  \extfig[0.72\linewidth]{figures/fw-ov-eigenvalues.png}{\fwcredit}
+\end{frame}
+
+% ----------------------------------------------------------------- Constructive attention
+\begin{frame}{A constructive view: what can attention \emph{provably} do?}
+  The mechanistic picture is empirical. Complementary question: can we
+  \emph{hand-build} $W_QW_K^{\!\top}$ and $W_VW_O$ to implement a target computation?
+  \vspace{0.5em}
+  \begin{callout}\small \textbf{Copying / retrieval.} Given a query token
+  $q\in[K]$, we want the model to output the associated value token $v\in[K]$.
+  With one-hot token embeddings $e_q, e_v$, set the QK-style weight
+  $W = e_q e_v^{\!\top}$.\end{callout}
+  \vspace{0.4em}
+  \begin{block}{}
+  \small \textbf{Theorem.} For $c\ge 0$, with query $\resid_N = e_q$ and value $v$
+  present in the input $X$,
+  \[ \lim_{c\to\infty} X^{\!\top}\,\mathbb{S}\big(c\cdot X W \resid_N\big) = e_v, \]
+  where $\mathbb{S}$ is the softmax. Attention with the right weight \emph{retrieves} $v$.
+  \end{block}
+  \citenote{Constructive treatment after S.\ Oymak (lecture, 2024).}
+\end{frame}
+
+\begin{frame}{Softmax temperature vs.\ sequence length}
+  The inverse temperature $c$ controls how sharply attention concentrates.
+  \[ \mathbb{S}(c\cdot XW\resid_N)_i = \frac{e^{c\,s_i}}{\sum_{j=1}^{N} e^{c\,s_j}} \]
+  \begin{itemize}
+    \item As sequence length $N$ grows, the denominator accumulates more terms ---
+      the target's probability is \textbf{diluted}.
+    \item To hold the same probability at the target, you need a \textbf{larger} $c$
+      (sharper attention) as $N$ increases.
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{bubble}\footnotesize A first-principles echo of \textbf{context rot}: longer
+  contexts make it \emph{harder} to keep attention concentrated on the right token,
+  all else equal.\end{bubble}
+\end{frame}
+
+\begin{frame}{Associative recall $=$ induction, from first principles}
+  \textbf{Task.} Odd positions are keys, even positions are values; retrieve the value
+  whose key matches the final query token $\resid_N$. \emph{Two} attention layers suffice:
+  \vspace{0.3em}
+  \begin{enumerate}\small
+    \item \textbf{Layer 1} retrieves the \emph{position} of the key matching the query
+      --- using position encodings with $p_{2i} = R\,p_{2i-1}$ (query/value positions
+      are unitary rotations of each other).
+    \item \textbf{Layer 2} retrieves the \emph{value} stored at that position.
+  \end{enumerate}
+  \vspace{0.3em}
+  \begin{bubble}[bubblegreen]\footnotesize This two-layer construction \emph{is} the
+  \textbf{induction head} (§ later, empirically) --- and explains how in-context
+  learning can emerge. Theory and mechanistic observation meet here.\end{bubble}
+  \citenote{Oymak (lecture, 2024); cf.\ Fu et al.\ H3 (Hungry Hungry Hippos), ICLR 2023, \ax{2212.14052}.}
+\end{frame}
+
+% ----------------------------------------------------------------- MLP key-value
+\begin{frame}{MLPs as key--value memories}
+  An MLP block is $\;m(\resid) = W_{\text{out}}\,\sigma\!\big(W_{\text{in}}\,\resid\big)$.
+  Read it in \emph{two steps}:
+  \vspace{0.2em}
+  \begin{columns}[c]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}
+        \item \textbf{Keys} $=$ rows of $W_{\text{in}}$. Coefficient
+          $m_i = \sigma(k_i^{\!\top}\resid)$ measures how much $\resid$ matches key $i$.
+        \item \textbf{Values} $=$ columns of $W_{\text{out}}$. Output is a weighted sum
+          \[ m(\resid) = \sum_i m_i\, v_i, \]
+          written (added) back into the residual stream.
+      \end{itemize}
+      Geva et al.: keys fire on interpretable patterns ($n$-grams, topics); values
+      induce next-token distributions; deeper layers refine.
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm,y=0.72cm,font=\scriptsize]
+        % input
+        \foreach \r in {0,1,2}\fill[jhublue!60](0,\r)rectangle++(0.4,0.6);
+        \node at (0.2,-0.6){$\resid$};
+        % keys
+        \foreach \i/\c in {0/30,1/80,2/15,3/55}\node[circle,draw=boxgrayline,
+          fill=jhublue!\c,minimum size=4.5mm,inner sep=0](k\i) at (2,\i*0.9-0.3){};
+        \node at (2,3.4){keys $k_i$};
+        \draw[-{Stealth[length=1.5mm]},pagegray](0.5,1)--(1.6,1.2)node[midway,above]{$W_{\text{in}}$};
+        % coeffs (bars)
+        \foreach \i/\w in {0/0.3,1/0.9,2/0.15,3/0.55}\fill[accentgreen]
+          (3.1,\i*0.9-0.42)rectangle++(\w,0.35);
+        \node at (3.4,3.4){$m_i=\sigma(\cdot)$};
+        % values -> output
+        \foreach \r in {0,1,2}\fill[firebrick!55](5.6,\r)rectangle++(0.4,0.6);
+        \node at (5.8,-0.6){$\sum_i m_i v_i$};
+        \draw[-{Stealth[length=1.5mm]},pagegray](4.2,1)--(5.4,1.2)node[midway,above]{$W_{\text{out}}$};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \citenote{Geva et al.\ Transformer FFN Layers Are Key--Value Memories, 2021. \ax{2012.14913}}
+\end{frame}
+
+% ----------------------------------------------------------------- MLP add/remove
+\begin{frame}{MLPs store, edit --- and even \emph{remove} information}
+  \begin{itemize}[<+->]
+    \item \textbf{Store \& recall} (Geva 2020/21) --- the key--value view: MLPs hold
+      factual / associative knowledge (we'll edit it with ROME in Part III).
+    \item \textbf{Remove / suppress} (Voita et al.\ 2024) --- many FFN neurons are
+      \emph{suppression} neurons: their value vector writes in a direction that
+      \emph{lowers} the probability of specific tokens (e.g.\ suppressing the current
+      token to avoid repetition). FFNs don't only add --- they subtract.
+    \item \textbf{Division of labor} (Elhage 2021) --- self-attention's role is
+      \emph{copying / moving} information between positions; MLPs then read it and
+      add or remove features at a position.
+  \end{itemize}
+  \vspace{0.3em}\pause
+  \begin{center}
+    \begin{bubble}\footnotesize A useful one-liner: \textbf{attention \emph{moves}
+    information; MLPs \emph{read and write} it ($+$ and $-$)}.\end{bubble}
+  \end{center}
+  \citenote{Voita et al.\ Neurons in LLMs, 2024, \ax{2309.04827}; Geva 2020, \ax{2012.14913}; Elhage et al.\ 2021.}
+\end{frame}
+
+% ----------------------------------------------------------------- Features
+\begin{frame}{Features and the linear representation hypothesis}
+  \textbf{Feature} := a meaningful property of the input/computation, represented
+  by a \emph{direction} in activation space; strength $\approx \langle \resid, f\rangle$.
+  \vspace{0.6em}
+  \begin{callout}\small Keep these distinct: \textbf{raw activations} (numbers in a
+  forward pass) $\neq$ \textbf{residual stream} (one such vector) $\neq$
+  \textbf{component contribution} (what a head writes) $\neq$ \textbf{feature}
+  (information \emph{encoded in} them). One vector can carry many features at once.\end{callout}
+  \vspace{0.4em}
+  \[
+    \resid \;\approx\; \sum_{i} a_i\, f_i,
+    \qquad f_i\ \text{unit directions},\quad a_i \ge 0\ \text{sparse.}
+  \]
+  \vspace{0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{LRH is a productive
+        \emph{approximation}}, not a law: some concepts (days, months) live on
+        multi-dimensional \emph{manifolds}, and softmax/LayerNorm are genuinely
+        nonlinear.\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize The residual stream has \textbf{no
+        privileged basis} --- nothing distinguishes the neuron axes --- which is
+        exactly why you need dictionary learning.\end{bubble}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------- Superposition
+\begin{frame}{Superposition: more features than dimensions}
+  \textbf{Polysemanticity} --- one neuron fires for many unrelated concepts --- is
+  the norm, not the exception.
+  \vspace{0.6em}
+  \pause
+  Leading explanation: pack features into \emph{almost-orthogonal} directions and
+  rely on \textbf{sparsity}.
+  \vspace{0.6em}
+  \begin{itemize}[<+->]
+    \item Johnson--Lindenstrauss: $\exp(c\,\varepsilon^2 d)$ unit vectors fit in
+      $\mathbb{R}^d$ with pairwise $|\langle f_i,f_j\rangle|\le\varepsilon$ ---
+      \emph{exponentially} many near-orthogonal directions vs.\ only $d$ orthogonal ones.
+    \item Price is interference $\langle f_i,f_j\rangle$; sparsity keeps the
+      cross-talk sum small in expectation. \emph{That is the whole trick.}
+  \end{itemize}
+  \citenote{Elhage et al.\ Toy Models of Superposition, 2022. \tc{https://transformer-circuits.pub/2022/toy_model/index.html}}
+\end{frame}
+
+\begin{frame}{Superposition: phase transitions \& the toy model}
+  \begin{itemize}[<+->]
+    \item \textbf{Phase transitions}: as sparsity rises, a feature switches abruptly
+      --- not represented $\to$ dedicated dimension $\to$ superposed --- at
+      \emph{fixed} width (the progression is driven by sparsity, not by widening).
+    \item \textbf{Toy model} (Elhage et al.\ 2022): a bottleneck autoencoder
+      \[ \hat{\resid} = \mathrm{ReLU}\!\big(W^{\!\top} W \resid + b\big), \]
+      decoder tied to $W$ so the columns of $W$ \emph{are} the feature directions ---
+      you can read the geometry off directly.
+  \end{itemize}
+  \citenote{Elhage et al.\ Toy Models of Superposition, 2022. \tc{https://transformer-circuits.pub/2022/toy_model/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- Superposition viz
+\begin{frame}{Superposition, visually}
+  \begin{columns}[c]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[scale=1.9,>=Stealth]
+        \draw[boxgrayline,thin] (0,0) circle (1);
+        \foreach \k/\lab in {0/1,72/2,144/3,216/4,288/5}{
+          \draw[jhublue,line width=1.4pt,->] (0,0) -- (\k:1)
+            node[circle,fill=jhublue,inner sep=1.3pt]{};
+          \node[charcoal,font=\scriptsize] at (\k:1.18) {$f_{\lab}$};}
+        \node[font=\scriptsize\color{pagegray}] at (0,-1.35) {5 features in $\mathbb{R}^2$};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \small
+      In the toy model, more features than dimensions arrange as a \textbf{regular
+      polygon} --- maximally spread, \emph{near}-orthogonal but not orthogonal.
+      \vspace{0.5em}
+      \onslide<2->{\begin{bubble}[boxgray]\footnotesize
+        Reading $f_i$ via $\langle\resid,f_i\rangle$ picks up
+        $\sum_{j\neq i} a_j\langle f_i,f_j\rangle$ --- the \textbf{interference} term.
+        Sparsity ($a_j{=}0$ mostly) keeps it small.\end{bubble}}
+      \vspace{0.4em}
+      \onslide<3->{As sparsity rises the geometry jumps between regimes
+      (digon $\to$ triangle $\to$ pentagon $\to$ \ldots) --- the phase transitions.}
+      \vspace{0.4em}
+      \onslide<4->{\begin{bubble}[bubblegreen]\footnotesize Models can \textbf{compute} in
+      superposition, not just store --- so there may be \emph{no clean basis at all}.
+      That is why interpretability is hard.\end{bubble}}
+    \end{column}
+  \end{columns}
+  \citenote{Elhage et al.\ Toy Models of Superposition, 2022. \tc{https://transformer-circuits.pub/2022/toy_model/index.html}}
+\end{frame}
+
+% ================================================================= PART II
+\lecturepart{II}{Localization \& Causal Methods}
+
+% ----------------------------------------------------------------- Patching
+\begin{frame}{Causal methods: activation patching}
+  \source{}
+  Correlation (a probe reads $X$) does \emph{not} show the model \emph{uses} $X$.
+  Interventions do. Metric: \textbf{logit difference} (unbounded, decomposes linearly).
+  \vspace{0.3em}
+  \pause
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Denoising} (clean $\to$ corrupt):
+        can clean activation at a site \emph{rescue} the broken run? Finds small
+        \emph{sufficient} sets.\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \onslide<3->{\begin{bubble}[boxgray]\footnotesize \textbf{Noising} (corrupt $\to$ clean):
+        does damaging a site \emph{break} the working run? Confounded by redundancy
+        \& self-repair.\end{bubble}}
+    \end{column}
+  \end{columns}
+  \vspace{0.4em}
+  \onslide<4->{\[
+    \text{score} = \frac{m_{\text{patch}} - m_{\text{corrupt}}}
+                        {m_{\text{clean}} - m_{\text{corrupt}}}
+    \quad
+    \begin{cases}
+      0 & \text{no recovery}\\ 1 & \text{full recovery}\\ {<}0 & \text{made it worse}
+    \end{cases}
+  \]}
+  \citenote{Report the denominator. Ablation baseline: zero \textless\ mean \textless\ resample \textless\ counterfactual pair.}
+\end{frame}
+
+% ----------------------------------------------------------------- Patching viz
+\begin{frame}{Activation patching, visually}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \centering
+      \begin{tikzpicture}[x=0.72cm,y=0.52cm]
+        % heatmap: rows = layers (0 bottom), cols = positions
+        \foreach \r in {0,...,7}{\foreach \c in {0,...,7}{
+          \pgfmathsetmacro\d{abs(\c-5)+abs(\r-4)}
+          \pgfmathtruncatemacro\v{max(0,95-16*\d)}
+          \fill[jhublue!\v] (\c,\r) rectangle ++(1,1);
+          \draw[white,line width=0.4pt] (\c,\r) rectangle ++(1,1);}}
+        \node[rotate=90,font=\scriptsize\color{charcoal}] at (-0.7,4) {layer};
+        \node[font=\scriptsize\color{charcoal}] at (4,-0.7) {token position};
+        % legend
+        \foreach \i/\v in {0/8,1/30,2/55,3/80,4/95}{
+          \fill[jhublue!\v] (9,\i+1.5) rectangle ++(0.5,0.9);}
+        \node[font=\tiny\color{pagegray},anchor=west] at (9.6,6.0) {full};
+        \node[font=\tiny\color{pagegray},anchor=west] at (9.6,1.9) {none};
+        \node[rotate=-90,font=\tiny\color{charcoal}] at (10.6,4) {denoising score};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small Patch each (layer, position) in turn and record the recovery score.
+      A bright, \textbf{localized} region $=$ the sites that carry the computation.
+      \vspace{0.6em}
+      \begin{bubble}[boxgray]\footnotesize
+        The \emph{necessity} (noising) map is uniformly dimmer than the
+        \emph{sufficiency} (denoising) map --- that gap \emph{is} the Hydra effect
+        (self-repair).\end{bubble}
+      \vspace{0.35em}
+      \begin{bubble}[bubblegreen]\footnotesize
+        \textbf{Attribution patching} approximates every site at once:
+        $\Delta m \approx \nabla_{\!a} m^{\!\top}(a_r-a_c)$ --- one backward pass.
+        \textbf{EAP} does it at the \emph{edge} level for scalable circuit discovery.\end{bubble}
+    \end{column}
+  \end{columns}
+  \citenote{Hydra Effect \ax{2307.15771}; Path Patching \ax{2304.05969}; Attribution/EAP (Nanda 2023; Syed et al.\ 2023).}
+\end{frame}
+
+% ----------------------------------------------------------------- Stronger causal tests
+\begin{frame}{Stronger causal tests}
+  \begin{itemize}[<+->]\small
+    \item \textbf{Causal scrubbing} --- your hypothesis is a graph of what matters and
+      what it depends on; \emph{resample everything it says is irrelevant}. If right,
+      performance survives. A high bar --- many circuits recover only part of the loss.
+    \item \textbf{Causal abstraction / DAS} --- ``the model implements algorithm $A$''
+      $=$ an alignment between $A$'s variables and model \emph{subspaces} such that
+      interchange interventions match. \textbf{DAS} \emph{learns a rotation} to find
+      non-axis-aligned subspaces.
+    \item \textbf{Steering / activation addition} --- add a direction to the residual
+      stream to push behavior. Cheap causal evidence a direction is \emph{usable}.
+  \end{itemize}
+  \vspace{0.2em}\pause
+  \begin{bubble}[boxgray]\footnotesize \textbf{Caveats to say unprompted:} a
+  sufficiently expressive learned alignment (DAS) can find structure that isn't
+  functionally there --- it needs controls. Steering shows a direction is
+  \emph{sufficient to influence}, not that it's the mechanism the model normally uses.\end{bubble}
+  \citenote{Chan et al.\ Causal Scrubbing, 2022; Geiger et al.\ DAS, \ax{2301.04709}; Turner et al.\ ActAdd, \ax{2308.10248}.}
+\end{frame}
+
+% ================================================================= PART III
+\lecturepart{III}{Circuits \& Case Studies}
+
+% ----------------------------------------------------------------- Composition
+\begin{frame}{Composition: how a later head reads an earlier one}
+  With $\ge 2$ layers, an earlier head's output (in the residual stream) can feed a
+  later head's \textbf{query}, \textbf{key}, or \textbf{value}:
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.33\textwidth}\footnotesize
+      \textbf{Q-composition} --- sets \emph{where} the later head looks.\end{column}
+    \begin{column}{0.33\textwidth}\footnotesize
+      \textbf{K-composition} --- sets \emph{what can be matched} (curates keys).\end{column}
+    \begin{column}{0.33\textwidth}\footnotesize
+      \textbf{V-composition} --- supplies \emph{what gets moved}.\end{column}
+  \end{columns}
+  \vspace{0.2em}
+  The two-layer QK term expands into exactly these pieces:
+  \extfig[0.9\linewidth]{figures/fw-qkv-composition.png}{\fwcredit}
+\end{frame}
+
+% ----------------------------------------------------------------- Induction
+\begin{frame}{Circuits: induction heads}
+  ``\,\ldots\ $[A][B]\ \ldots\ [A] \to$ predict $[B]$\,'' --- the mechanism behind
+  much in-context learning.
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+    box/.style={rounded corners=3pt,draw=jhublue,fill=jhublue!6,text=charcoal,
+      align=center,font=\small,inner sep=6pt,minimum height=1.1cm},
+    arr/.style={-{Stealth[length=3mm]},softarrow,line width=1.6pt}]
+    \node[box,text width=3.4cm] (prev) {\textbf{Prev-token head}\\(layer $\ell$)\\copies $[A]$'s identity forward};
+    \node[box,text width=3.9cm,right=1.4cm of prev] (ind) {\textbf{Induction head}\\(layer $\ell'{>}\ell$)\\K-composition: query at $[A]$ matches key after earlier $[A]$; OV copies $[B]$};
+    \draw[arr] (prev) -- node[above,font=\scriptsize\color{pagegray}]{keys} (ind);
+  \end{tikzpicture}
+  \vfill
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \footnotesize\textbf{Plain-language algorithm:}
+      \begin{itemize}
+        \item look back for a previous occurrence of the current token;
+        \item if found, copy the token that came \emph{after} it;
+        \item if not, fall back to the \emph{first} token (often a special/BOS token).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \footnotesize\textbf{Diagnostics:} \emph{prefix-matching score} (right offset on
+      random repeats) and \emph{copying score} (OV raises the attended token's logit).
+      Form at a \textbf{phase change} early in training.
+    \end{column}
+  \end{columns}
+  \citenote{Olsson et al.\ In-context Learning and Induction Heads, 2022. \tc{https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- Toy induction 1: setup
+\begin{frame}{Building an induction head by hand (1/4): setup}
+  Let's \emph{construct} the circuit --- no training, just two heads with weights we set.
+  \vspace{0.5em}
+  \begin{itemize}[<+->]
+    \item \textbf{Vocabulary} $\mathcal{V}=\{A,B,C\}$, one-hot embeddings
+      $e_A=(1,0,0)^{\!\top},\ e_B=(0,1,0)^{\!\top},\ e_C=(0,0,1)^{\!\top}$.
+    \item Each position's residual stores \emph{two} 3-dim blocks:
+      \[ \resid_i = \big[\;\underbrace{t_i}_{\text{token}}\;;\;\underbrace{p_i}_{\text{prev-token}}\;\big]\in\mathbb{R}^6,
+         \qquad p_i \text{ starts at } 0. \]
+    \item \textbf{Example} $x=[\,A,\,B,\,A\,]$; predict the token after the final $A$.
+      Induction: \emph{find the earlier $A$, copy what followed it} $\Rightarrow B$.
+    \item \textbf{Plan:} Head 1 writes $p_i \leftarrow t_{i-1}$; \; Head 2 matches $t_i$
+      against all $\{p_j\}$ and copies.
+  \end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------- Toy induction 2: head 1
+\begin{frame}{Building it by hand (2/4): Head 1 --- copy-previous-token}
+  \textbf{Attention pattern} ($W_{QK}^{(1)}$, purely positional): each position attends
+  \emph{one step back},
+  \[ A^{(1)}_{ij} = \begin{cases} 1 & \text{if } j = i-1,\\ 0 & \text{otherwise.}\end{cases} \]
+  \textbf{Output--value} ($W_{OV}^{(1)}$): copy the source token into the destination's
+  \emph{prev} block,
+  \[ W_{OV}^{(1)} = \begin{pmatrix} 0 & 0\\[2pt] I_3 & 0\end{pmatrix}
+     \;:\; [\,t\,;\,p\,]\ \longmapsto\ [\,0\,;\,t\,]. \]
+  \pause
+  \vspace{0.2em}
+  Result on $[A,B,A]$ --- the prev block now holds the preceding token:
+  \begin{center}\small
+  \begin{tabular}{c|ccc}
+     & pos 0 & pos 1 & pos 2\\\hline
+    token $t_i$ & $A$ & $B$ & $A$\\
+    prev $p_i$  & $-$ & $A$ & $B$\\
+  \end{tabular}
+  \end{center}
+\end{frame}
+
+% ----------------------------------------------------------------- Toy induction 3: head 2
+\begin{frame}{Building it by hand (3/4): Head 2 --- the induction head}
+  \textbf{Attention pattern} ($W_{QK}^{(2)}$): the \emph{query} reads the token block,
+  the \emph{key} reads the prev block --- match ``my current token'' to ``what token
+  preceded you'':
+  \[ \mathrm{score}(i,j) = c\,\langle t_i,\ p_j\rangle,
+     \qquad W_{QK}^{(2)} = c\begin{pmatrix} 0 & I_3\\ 0 & 0\end{pmatrix}. \]
+  \pause
+  \textbf{Output--value} ($W_{OV}^{(2)}$): copy the attended source's token to the logits,
+  \[ W_{OV}^{(2)} = \begin{pmatrix} I_3 & 0\\ 0 & 0\end{pmatrix},
+     \qquad \text{logits} \mathrel{+}= W_U\,W_{OV}^{(2)}\,\resid_{\text{src}}. \]
+  \pause
+  \vspace{0.2em}
+  Final query (pos 2, $t=A$): scores $\propto \langle A, p_j\rangle$ with
+  $p_0{=}0,\ p_1{=}A,\ p_2{=}B$ $\Rightarrow$ \textbf{attend to pos 1}; OV copies
+  $t_1 = B$. \; Predict \textbf{\color{accentgreen}B}. \;{\footnotesize(No earlier match?
+  fall back to pos 0 / BOS.)}
+\end{frame}
+
+% ----------------------------------------------------------------- Toy induction 4: trace
+\begin{frame}{Building it by hand (4/4): the trace}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+    tb/.style={rounded corners=2pt,draw=boxgrayline,minimum size=0.8cm,inner sep=1pt},
+    pv/.style={rounded corners=2pt,draw=jhublue!50,fill=jhublue!8,minimum size=0.8cm,inner sep=1pt}]
+    % token row
+    \node[font=\scriptsize\color{pagegray},anchor=east] at (-0.3,2){token $t$};
+    \node[tb] (t0) at (0,2){$A$}; \node[tb] (t1) at (2,2){$B$}; \node[tb] (t2) at (4,2){$A$};
+    \node[font=\scriptsize\color{pagegray}] at (0,2.75){pos 0};
+    \node[font=\scriptsize\color{pagegray}] at (2,2.75){pos 1};
+    \node[font=\scriptsize\color{pagegray}] at (4,2.75){pos 2};
+    % prev row (filled by head 1) -- step 2
+    \node[font=\scriptsize\color{pagegray},anchor=east] at (-0.3,0.8){prev $p$};
+    \node[pv] (p0) at (0,0.8){$-$};
+    \onslide<2->{\node[pv] (p1) at (2,0.8){$A$}; \node[pv] (p2) at (4,0.8){$B$};}
+    % head 1 arrows (prev-token) -- step 2
+    \onslide<2->{
+      \draw[-{Stealth[length=2mm]},jhublue,line width=1pt] (t0.south) to[bend right=30] (p1.north);
+      \draw[-{Stealth[length=2mm]},jhublue,line width=1pt] (t1.south) to[bend right=30] (p2.north);
+      \node[jhublue,font=\scriptsize,anchor=west] at (5,0.8){\textbf{Head 1:} $p_i\leftarrow t_{i-1}$};}
+    % head 2 match -- step 3
+    \onslide<3->{
+      \draw[-{Stealth[length=2.5mm]},accentgreen,line width=1.4pt] (t2.north) to[bend left=32]
+        node[midway,above,font=\scriptsize]{query $A$ matches $p_1{=}A$} (p1.north east);}
+    % OV copy + logits -- step 4
+    \onslide<4->{
+      \draw[-{Stealth[length=2mm]},accentgreen,line width=1.2pt,dashed] (t1.south west) to[bend left=20] (6.2,-0.9);
+      \node[anchor=west,font=\scriptsize] at (0,-0.7){\textbf{Head 2 OV} copies $t_1=B$ to the logits:};
+      \fill[accentgreen] (3.2,-1.1) rectangle ++(1.6,0.35); \node[font=\scriptsize,anchor=west] at (4.9,-0.93){$B$};
+      \fill[boxgray] (3.2,-1.5) rectangle ++(0.4,0.35); \node[font=\scriptsize,anchor=west] at (3.7,-1.33){$A$};
+      \fill[boxgray] (3.2,-1.9) rectangle ++(0.3,0.35); \node[font=\scriptsize,anchor=west] at (3.6,-1.73){$C$};}
+  \end{tikzpicture}
+  \vspace{0.3em}
+
+  \onslide<4->{\centering Prediction: \textbf{\color{accentgreen}B} --- the token that
+  followed the earlier $A$. \checkmark}
+\end{frame}
+
+% ----------------------------------------------------------------- IOI
+\begin{frame}{Circuits: IOI --- the canonical case study}
+  \begin{callout}\small ``When Mary and John went to the store, John gave a drink
+  to \rule{1.2cm}{0.4pt}'' $\;\to\;$ \textbf{Mary}\end{callout}
+  \vspace{0.4em}
+  $\sim$26 heads in GPT-2 small, in classes:
+  \begin{itemize}\small
+    \item \textbf{Duplicate-token / induction heads} --- detect that ``John'' repeats.
+    \item \textbf{S-inhibition heads} --- suppress attention to the repeated subject.
+    \item \textbf{Name-mover heads} --- attend to the other name and copy it out.
+    \item \textbf{Negative name movers} --- \emph{lower} the attended name's logit.
+    \item \textbf{Backup name movers} --- dormant, activate when name movers are
+      ablated. The canonical demonstration of \textbf{self-repair}.
+  \end{itemize}
+  \vspace{0.2em}
+  Why it's the template: a full circuit \emph{and} the honest mess --- negative
+  heads, backups, partial explanation. (Negative movers are better explained as
+  \textbf{copy suppression} than as ``calibration'' --- don't over-attribute.)
+  \citenote{Wang et al.\ Interpretability in the Wild (IOI), 2022. \ax{2211.00593}}
+\end{frame}
+
+% ----------------------------------------------------------------- Grokking
+\begin{frame}{Circuits: grokking \& modular addition}
+  Train a tiny transformer on $a+b \bmod p$: it \textbf{memorizes}, then
+  \emph{suddenly} generalizes.
+  \vspace{0.4em}
+  \begin{itemize}
+    \item The learned algorithm was reverse-engineered \textbf{completely}: embed
+      inputs as $\cos/\sin$ of a few frequencies, combine via trig identities in the
+      MLP, read off the argmax by constructive interference.
+    \item \textbf{Progress measures} (Fourier-basis metrics) show generalization
+      forming \emph{smoothly} beneath a discontinuous accuracy curve --- reframing
+      ``emergence.''
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{bubble}\footnotesize Why it matters: the strongest \emph{existence proof}
+  that ``understand the algorithm'' is achievable. Caveat: a tiny model on a task
+  with a known ground-truth --- the setting most favorable to interp.\end{bubble}
+  \citenote{Power et al.\ Grokking, \ax{2201.02177}; Nanda et al.\ Progress Measures, \ax{2301.05217}.}
+\end{frame}
+
+% ----------------------------------------------------------------- Causal tracing
+\begin{frame}{Causal tracing, step by step}
+  A denoising patch (§ Part II) specialized to locate a \emph{fact}. Three runs:
+  \vspace{0.3em}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm,font=\scriptsize,
+    tok/.style={rounded corners=2pt,draw=boxgrayline,minimum width=1.0cm,
+      minimum height=0.55cm,inner sep=1pt,align=center},
+    subj/.style={tok,fill=jhublue!12},
+    noisy/.style={tok,fill=firebrick!18,draw=firebrick!50}]
+    % row labels
+    \node[anchor=east,font=\scriptsize\bfseries] at (-0.2,2.2){\textcolor{accentgreen}{1. Clean}};
+    \node[anchor=east,font=\scriptsize\bfseries] at (-0.2,1.1){\textcolor{firebrick}{2. Corrupt}};
+    \node[anchor=east,font=\scriptsize\bfseries] at (-0.2,0.0){3. Restore};
+    % clean row
+    \node[tok]  at (0.00,2.2){The};      \node[subj] at (1.15,2.2){Space};
+    \node[subj] at (2.30,2.2){Needle};   \node[tok]  at (3.45,2.2){is in};
+    \node[tok]  at (4.60,2.2){downtown};
+    \node[tok,fill=accentgreen!18,draw=accentgreen!50] at (5.90,2.2){\textbf{Seattle}\,\checkmark};
+    % corrupt row
+    \begin{scope}[visible on=<2->]
+    \node[tok]   at (0.00,1.1){The};        \node[noisy] at (1.15,1.1){Space*};
+    \node[noisy] at (2.30,1.1){Needle*};    \node[tok]   at (3.45,1.1){is in};
+    \node[tok]   at (4.60,1.1){downtown};
+    \node[tok,fill=firebrick!8] at (5.90,1.1){?\,\ding{55}};
+    \end{scope}
+    % restore row (clean state pasted at the last subject token)
+    \begin{scope}[visible on=<3->]
+    \node[tok]   at (0.00,0.0){The};        \node[noisy] at (1.15,0.0){Space*};
+    \node[tok,fill=accentgreen!25,draw=accentgreen] at (2.30,0.0){Needle};
+    \node[noisy] at (3.45,0.0){is in};      \node[noisy] at (4.60,0.0){downtown};
+    \node[tok,fill=accentgreen!12] at (5.90,0.0){Seattle?};
+    \draw[-{Stealth[length=2mm]},accentgreen,line width=1.2pt] (2.3,1.9) to[bend left=48] (2.3,0.1);
+    \node[accentgreen,anchor=west,font=\scriptsize,align=left] at (6.7,1.1)
+      {copy \emph{one}\\ clean state $h_{\ell,t}$\\ into the corrupt run};
+    \end{scope}
+  \end{tikzpicture}
+  \vspace{0.3em}
+  \begin{itemize}[<+->]\footnotesize
+    \item \textbf{Clean:} run the prompt, cache every hidden state $h_{\ell,t}$; $P(\text{Seattle})$ is high.
+    \item \textbf{Corrupt:} add Gaussian noise to the \emph{subject} embeddings; $P(\text{Seattle})$ collapses.
+    \item \textbf{Restore:} paste one clean $h_{\ell,t}$ into the corrupted run; measure how much $P(\text{Seattle})$ recovers. Sweep all $(\ell,t)$.
+  \end{itemize}
+  \citenote{Meng et al.\ Locating and Editing Factual Associations (ROME), 2022. \ax{2202.05262}}
+\end{frame}
+
+\begin{frame}{Causal tracing: reading the recovery map}
+  \extfig[0.90\linewidth]{figures/rome-causal-trace.png}{Meng et al., \emph{Locating and
+    Editing Factual Associations in GPT} (ROME), 2022, Fig.\ 1e--g --- reproduced for
+    teaching, © the authors.}
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \scriptsize Restoring one clean state rescues $P(\text{Seattle})$ at two sites:
+      \begin{itemize}\scriptsize
+        \item \textbf{early} --- mid-layer \emph{MLPs}, last subject token (e,f);
+        \item \textbf{late} --- \emph{attention} near the final token (g).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{bubble}[boxgray]\scriptsize \textbf{Caveat (Part III):} the traced site is
+      \emph{not} necessarily the best place to \emph{edit} --- mediation $\neq$
+      editability (Hase et al.).\end{bubble}
+    \end{column}
+  \end{columns}
+  \citenote{Meng et al.\ ROME, 2022, \ax{2202.05262}; Hase et al.\ 2023, \ax{2301.04213}.}
+\end{frame}
+
+% ----------------------------------------------------------------- MLP as KV memory
+\begin{frame}{MLPs as key--value memories --- concretely}
+  \small
+  One MLP block is two linear maps around a nonlinearity (biases dropped):
+  \[
+    \mathrm{MLP}(\resid)\;=\;\underbrace{W_{proj}}_{\text{values }V}\;
+      \sigma\!\big(\underbrace{W_{fc}}_{\text{keys }K}\,\resid\big),
+    \qquad W_{fc}\in\mathbb{R}^{d_{ff}\times d},\;\; W_{proj}\in\mathbb{R}^{d\times d_{ff}}.
+  \]
+  \pause
+  Read it row-by-row. Row $i$ of $W_{fc}$ is a \textbf{key} $\mathbf{k}_i$; column $i$
+  of $W_{proj}$ is a \textbf{value} $\mathbf{v}_i$:
+  \[
+    m_i \;=\; \sigma(\mathbf{k}_i^\top \resid)\ \ \text{(how strongly memory $i$ fires)},
+    \qquad
+    \mathrm{MLP}(\resid)\;=\;\sum_{i=1}^{d_{ff}} m_i\,\mathbf{v}_i .
+  \]
+  \pause
+  \begin{itemize}\footnotesize
+    \item \textbf{Key} $\mathbf{k}_i$ = a \emph{pattern detector} on the residual
+      (fires on ``last token of a subject like \emph{Space Needle}'').
+    \item \textbf{Value} $\mathbf{v}_i$ = what gets \emph{written} to the stream when it
+      fires --- often readable as a next-token distribution via $\WU$.
+    \item The output is a \textbf{coefficient-weighted sum of values}: a soft lookup.
+  \end{itemize}
+  \citenote{Geva et al.\ \emph{FFN Layers Are Key--Value Memories}, 2021, \ax{2012.14913}.}
+\end{frame}
+
+\begin{frame}{MLP key--value lookup, in a picture}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,
+    kv/.style={rounded corners=2pt,minimum width=0.55cm,minimum height=0.55cm,
+      inner sep=0pt,draw=boxgrayline},
+    lbl/.style={font=\scriptsize\color{charcoal}}]
+    % residual input
+    \node[rounded corners=2pt,fill=jhublue!12,draw=jhublue!40,minimum height=1.9cm,
+      minimum width=0.5cm,align=center,font=\scriptsize] (x) at (0,0) {$\resid$};
+    \node[lbl,below=1mm of x]{residual};
+    % keys stack
+    \foreach \i/\y in {1/1.5,2/0.75,3/0.0,4/-0.75,5/-1.5}{
+      \node[kv,fill=boxgray] (k\i) at (2.2,\y) {};}
+    \node[lbl,above=1mm of k1]{keys $\mathbf{k}_i$};
+    % firing coefficients
+    \foreach \i/\y/\m in {1/1.5/8,2/0.75/70,3/0.0/22,4/-0.75/6,5/-1.5/4}{
+      \node[kv,fill=accentgreen!\m] (m\i) at (4.0,\y) {};}
+    \node[lbl,above=1mm of m1]{$m_i=\sigma(\mathbf{k}_i^\top\resid)$};
+    % values
+    \foreach \i/\y in {1/1.5,2/0.75,3/0.0,4/-0.75,5/-1.5}{
+      \node[kv,fill=firebrick!18] (v\i) at (5.8,\y) {$\mathbf{v}_{\i}$};}
+    \node[lbl,above=1mm of v1]{values $\mathbf{v}_i$};
+    % sum
+    \node[circle,draw=charcoal,minimum size=0.7cm,inner sep=0pt] (sum) at (8.0,0){$\sum$};
+    \node[rounded corners=2pt,fill=cream,draw=creamline,minimum height=1.9cm,
+      minimum width=0.5cm,align=center,font=\scriptsize] (out) at (9.6,0)
+      {out};
+    % arrows
+    \foreach \i in {1,...,5}{\draw[tarr] (x.east) -- (k\i.west);}
+    \foreach \i in {1,...,5}{\draw[tarr] (k\i) -- (m\i);}
+    \foreach \i in {1,...,5}{\draw[tarr] (m\i) -- (v\i);}
+    \foreach \i in {1,...,5}{\draw[tarr] (v\i) -- (sum);}
+    \draw[tarr] (sum) -- (out);
+  \end{tikzpicture}
+  \vspace{0.4em}
+  \begin{itemize}\footnotesize
+    \item Only a \emph{few} keys fire strongly (here $\mathbf{k}_2$) --- the darkest
+      coefficient selects which value dominates the write.
+    \item ``Locating a fact'' $=$ finding \emph{which memories} $(\mathbf{k}_i,\mathbf{v}_i)$
+      at which layer carry it. That is what causal tracing measures.
+  \end{itemize}
+  \citenote{Schematic after Geva et al.\ 2021, \ax{2012.14913}; cf.\ Meng et al.\ ROME view of $W_{proj}$ as associative memory.}
+\end{frame}
+
+% ----------------------------------------------------------------- Factual recall
+\begin{frame}{Factual recall \& model editing}
+  \textbf{MLPs as key--value memories} (Geva 2021). Causal tracing localizes factual
+  associations to \emph{mid-layer MLPs at the last subject token}.
+  \pause
+  \begin{itemize}[<+->]\small
+    \item \textbf{ROME} --- rank-one update to an MLP weight to insert one fact;
+      \textbf{MEMIT} scales to thousands of edits. \emph{(mechanics next two slides)}
+    \item Edits often \emph{fail to generalize} to paraphrases / reverse relations,
+      cause ripple effects.
+  \end{itemize}
+  \pause
+  \begin{bubble}[boxgray]\footnotesize \textbf{``Facts live in mid-layer MLPs'' ---
+    push back.} Separate three things the slogan collapses:
+    \textbf{mediation of recall} $\neq$ \textbf{editability} $\neq$ \textbf{literal
+    storage}. Hase et al.: tracing-identified sites are \emph{not} the best edit
+    sites. A mechanistic story that outran its evidence.\end{bubble}
+  \citenote{Geva et al.\ \ax{2012.14913}; Meng et al.\ ROME, \ax{2202.05262}; Hase et al.\ \ax{2301.04213}.}
+\end{frame}
+
+% ----------------------------------------------------------------- ROME concretely
+\begin{frame}{ROME, concretely --- editing one MLP as an associative memory}
+  \small
+  Treat the down-projection $W \equiv W_{proj}^{(\ell^\ast)}$ as a linear
+  \emph{key$\to$value} store: it already satisfies $W\mathbf{k}_i \approx \mathbf{v}_i$
+  for many memories. Goal: insert \emph{one} new pair $(\mathbf{k}_\ast,\mathbf{v}_\ast)$
+  --- ``\emph{Space Needle} $\to$ Paris'' --- while barely disturbing the rest.
+  \pause
+  \begin{itemize}\footnotesize
+    \item \textbf{Key} $\mathbf{k}_\ast$: the MLP input at the \emph{last subject token}
+      (\emph{where} tracing said the fact lives).
+    \item \textbf{Value} $\mathbf{v}_\ast$: optimized by gradient descent so the model's
+      output becomes the target object ``Paris''.
+  \end{itemize}
+  \pause
+  \textbf{Closed-form rank-one update} (constrained least squares, $C=KK^\top$ the
+  key covariance):
+  \[
+    \widehat{W} \;=\; W \;+\; \Lambda\,(C^{-1}\mathbf{k}_\ast)^{\!\top},
+    \qquad
+    \Lambda \;=\; \frac{\mathbf{v}_\ast - W\mathbf{k}_\ast}{(C^{-1}\mathbf{k}_\ast)^{\!\top}\mathbf{k}_\ast}.
+  \]
+  \pause
+  \begin{bubble}[boxgray]\footnotesize
+    It is exactly the update that forces $\widehat{W}\mathbf{k}_\ast=\mathbf{v}_\ast$
+    with \emph{minimum} interference on the old keys --- a one-shot write, no
+    retraining. Rank one $\Rightarrow$ moves $W$ along a single direction.\end{bubble}
+  \citenote{Meng et al.\ ROME, 2022, \ax{2202.05262}; $C$ pre-computed from Wikipedia key statistics.}
+\end{frame}
+
+% ----------------------------------------------------------------- MEMIT concretely
+\begin{frame}{MEMIT, concretely --- from one edit to thousands}
+  \small
+  ROME writes \emph{one} fact into \emph{one} layer. \textbf{MEMIT} (Mass-Editing Memory)
+  writes \emph{thousands} at once by spreading them over a \emph{range} of mid-layer MLPs.
+  \pause
+  \begin{itemize}[<+->]\footnotesize
+    \item Stack the new pairs into matrices $K_\ast=[\mathbf{k}_1\cdots\mathbf{k}_n]$,
+      $V_\ast=[\mathbf{v}_1\cdots\mathbf{v}_n]$.
+    \item Solve one \emph{regularized least-squares} update per layer that (i) hits the
+      new pairs and (ii) preserves a large set of ``kept'' keys $K_0$:
+      \[
+        \min_{\widehat{W}}\ \|\widehat{W}K_0 - W K_0\|^2
+          \;+\; \|\widehat{W}K_\ast - V_\ast\|^2 .
+      \]
+    \item Distribute each fact's residual error \emph{evenly across the layer window}
+      rather than dumping it all in one layer --- far more stable at scale.
+  \end{itemize}
+  \pause
+  \begin{bubble}[bubblegreen]\footnotesize
+    ROME $=$ rank-one, one fact, one layer. \; MEMIT $=$ many facts, many layers,
+    one shared least-squares solve. Same associative-memory view, batched.\end{bubble}
+  \citenote{Meng et al.\ MEMIT, 2023, \ax{2210.07229}; builds directly on the ROME update.}
+\end{frame}
+
+% ================================================================= PART IV
+\lecturepart{IV}{Decomposing Representations}
+
+% ----------------------------------------------------------------- SAEs
+\begin{frame}{Dictionary learning: sparse autoencoders}
+  If features are superposed in a non-privileged basis, learn an overcomplete
+  dictionary that \emph{unfolds} them:
+  \[
+    f = \mathrm{ReLU}\big(W_e(\resid-b_d)+b_e\big),\qquad
+    \hat{\resid} = W_d\, f + b_d,
+  \]
+  \[
+    \mathcal{L} = \underbrace{\|\resid-\hat{\resid}\|_2^2}_{\text{reconstruction}}
+      + \lambda\,\underbrace{\|f\|_1}_{\text{sparsity}},
+    \qquad \text{expansion } 8\text{--}64\times.
+  \]
+  \pause
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \begin{bubble}\footnotesize \textbf{Philosophically shaky} --- say this out loud:
+      the loss optimizes \emph{reconstruction + sparsity}, not semantic
+      interpretability and not downstream behaviour. Evaluate interpretability
+      \emph{separately}.\end{bubble}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[y=0.34cm,x=0.34cm]
+        % dense residual (tall, all filled)
+        \foreach \r in {0,...,5}\fill[jhublue!70](0,\r)rectangle++(1,1);
+        \draw[boxgrayline](0,0)rectangle(1,6);
+        \node[font=\tiny\color{charcoal}] at (0.5,-0.8){$\resid\in\mathbb{R}^{d}$};
+        % wide sparse features (only a few filled)
+        \foreach \c in {0,...,13}\fill[boxgray](3,\c*0+0)++(\c*0,0) rectangle++(0,0);
+        \foreach \c in {0,...,13}{\fill[boxgray](3+\c,2)rectangle++(1,1);
+          \draw[boxgrayline](3+\c,2)rectangle++(1,1);}
+        \foreach \c in {2,7,11}\fill[accentgreen](3+\c,2)rectangle++(1,1);
+        \node[font=\tiny\color{charcoal}] at (10,-0.0){$f\in\mathbb{R}^{8\text{--}64d}$ (sparse)};
+        \draw[-{Stealth[length=2mm]},pagegray,line width=1.2pt](1.3,3)--(2.7,2.7)
+          node[midway,above,font=\tiny]{$W_e$};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \citenote{Bricken et al.\ Towards Monosemanticity, 2023; Gated \ax{2404.16014}, TopK \ax{2406.04093}, JumpReLU \ax{2407.14435} SAEs.}
+\end{frame}
+
+% ----------------------------------------------------------------- SAE pathologies
+\begin{frame}{SAE pathologies to name}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}[<+->]\small
+        \item \textbf{Shrinkage} --- $\ell_1$ biases activations small.
+        \item \textbf{Dead latents} --- never fire; wasted capacity.
+        \item \textbf{Feature splitting} --- one concept fragments across latents
+          (not always pathological).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}[<+->]\small
+        \item \textbf{Feature absorption} --- a general latent stops firing on cases
+          a specific latent covers.
+        \item \textbf{Seed dependence} --- different seeds, different latents, same
+          metrics. No unique ``true'' basis.
+        \item \textbf{Recon/computation gap} --- low MSE $\neq$ behaviourally harmless.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \onslide<7->{\begin{center}\begin{bubble}[bubblegreen]\footnotesize
+    Fixes: TopK / JumpReLU / gated SAEs address shrinkage \& the $\ell_1$ gaming,
+    but none dissolve identifiability.\end{bubble}\end{center}}
+  \citenote{Chanin et al.\ Feature Absorption, \ax{2409.14507}; Bussmann et al.\ Matryoshka SAEs, \ax{2503.17547}.}
+\end{frame}
+
+% ----------------------------------------------------------------- Transcoders
+\begin{frame}{Transcoders \& circuit tracing}
+  \textbf{Problem with SAE circuits:} the path between two SAE sites runs through an
+  MLP nonlinearity, so edge weights are \emph{input-dependent} --- no circuit off the weights.
+  \vspace{0.3em}
+  \begin{itemize}[<+->]\small
+    \item \textbf{Transcoders} sparsify the MLP's \emph{input$\to$output} map
+      (weights frozen). Each latent has a \emph{fixed} output direction ---
+      but activations, hence edge strengths, stay input-dependent.
+      {\scriptsize\color{pagegray}[Dunefsky et al.\ \ax{2406.11944}]}
+    \item \textbf{Cross-layer transcoders (CLTs)} read early, write to many later
+      layers --- the substrate for Anthropic's attribution graphs.
+      {\scriptsize\color{pagegray}[Ameisen et al.\ 2025]}
+    \item \textbf{Crosscoders} jointly model features \emph{across} layers ---
+      challenging the assumption that a feature ``belongs to layer 17.''
+      {\scriptsize\color{pagegray}[Lindsey et al.\ 2024]}
+    \item \textbf{Attribution graph:} build a \emph{replacement model} of CLT
+      features, run on a prompt, prune to the influential subgraph, label, then
+      \textbf{validate causally}.
+      {\scriptsize\color{pagegray}[Lindsey et al.\ ``Biology of an LLM'' 2025]}
+  \end{itemize}
+  \vspace{0.2em}\pause
+  \begin{bubble}[boxgray]\footnotesize \textbf{Say it precisely:} an attribution
+  graph is \emph{prompt-specific} --- a sparse explanation of pathways in the
+  \emph{replacement model} for \emph{this} prompt, not a universal circuit read off
+  the weights.\end{bubble}
+  \citenote{Dunefsky et al.\ Transcoders \ax{2406.11944}; Ameisen et al.\ \emph{Circuit Tracing}, \tc{https://transformer-circuits.pub/2025/attribution-graphs/methods.html} 2025; Lindsey et al.\ \emph{Sparse Crosscoders}, \tc{https://transformer-circuits.pub/2024/crosscoders/index.html} 2024; Lindsey et al.\ \emph{On the Biology of a Large Language Model}, 2025.}
+\end{frame}
+
+% ----------------------------------------------------------------- Biology findings
+\begin{frame}{What circuit tracing found (``Biology of an LLM'')}
+  \begin{itemize}[<+->]
+    \item \textbf{Multi-step reasoning} visible in the graph
+      (Dallas $\to$ Texas $\to$ Austin); swapping the intermediate node changes the answer.
+    \item \textbf{Forward planning in rhyming poetry} --- the model represents
+      candidate rhyme words \emph{before} writing the line and plans toward them
+      (intervene on the target $\Rightarrow$ the line changes).
+    \item \textbf{Refusal, jailbreak \& hallucination} mechanisms --- e.g.\ a
+      ``known-entity'' feature whose misfiring produces confabulation.
+    \item \textbf{Unfaithful chain-of-thought} --- the graph shows the model working
+      \emph{backwards} from a desired answer while the CoT narrates forward reasoning.
+  \end{itemize}
+  \vspace{0.2em}\pause
+  \begin{bubble}\footnotesize These are framed as \emph{falsifiable predictions}
+    (a target is represented before emission; intervening changes the output) ---
+    not just plausible stories.\end{bubble}
+  \citenote{Lindsey et al.\ On the Biology of a Large Language Model, 2025. \tc{https://transformer-circuits.pub/2025/attribution-graphs/biology.html}}
+\end{frame}
+
+% ----------------------------------------------------------------- Lens family
+\begin{frame}{Reading the residual stream: the lens family}
+  Decode an \emph{intermediate} state $h_\ell$ with the model's own unembedding ---
+  what does the model ``believe'' at depth $\ell$?
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \begin{column}{0.34\textwidth}
+      \onslide<2->{\begin{bubble}[boxgray]\footnotesize \textbf{Logit lens}
+        \[ \mathrm{softmax}\big(\WU\,\mathrm{Norm}(h_\ell)\big) \]
+        Assumes the rest of the network is $\approx$ identity. Cheap, often noisy early.\end{bubble}}
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \onslide<3->{\begin{bubble}[boxgray]\footnotesize \textbf{Tuned lens}
+        \[ \mathrm{softmax}\big(\WU\,\mathrm{Norm}(A_\ell h_\ell + b_\ell)\big) \]
+        Per-layer affine translator, trained to match the \emph{final} output.
+        Fixes basis mismatch --- but optimized for prediction, not for what's
+        causally poised.\end{bubble}}
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \onslide<4->{\begin{bubble}\footnotesize \textbf{J-Lens} (Jacobian)
+        \[ \mathrm{softmax}\big(\WU\,\mathrm{Norm}(J_\ell h_\ell)\big) \]
+        $J_\ell = \mathbb{E}\big[\partial h_L/\partial h_\ell\big]$ --- the averaged
+        first-order \emph{causal} map. Logit lens is the special case $J_\ell = I$.\end{bubble}}
+    \end{column}
+  \end{columns}
+  \vspace{0.3em}
+  \onslide<5->{\begin{center}\small Logit $\to$ Tuned $\to$ J-Lens: increasingly \emph{causal}
+  readouts of ``what token this state tends to make the model say, now or later.''\end{center}}
+  \citenote{Logit lens (nostalgebraist 2020); Tuned lens \ax{2303.08112}; J-Lens / J-space (Anthropic 2026).}
+\end{frame}
+
+% ================================================================= PART V
+\lecturepart{V}{Evidence \& Evaluation}
+
+% ----------------------------------------------------------------- Evidence ladder
+\begin{frame}{Evaluation: what counts as evidence}
+  \begin{columns}[c]
+    \begin{column}{0.54\textwidth}
+      \centering
+      \begin{tikzpicture}[font=\scriptsize,node distance=1.6mm,
+        rung/.style={rounded corners=2pt,minimum width=4.6cm,minimum height=6.5mm,
+          align=center,text=charcoal}]
+        \node[rung,fill=firebrick!12,visible on=<1->] (r1){max-activating examples};
+        \node[rung,fill=firebrick!12,visible on=<2->,above=of r1](r2){probing accuracy};
+        \node[rung,fill=cream,visible on=<3->,above=of r2](r3){correlational attribution};
+        \node[rung,fill=cream,visible on=<4->,above=of r3](r4){single-node intervention};
+        \node[rung,fill=bubblegreen,visible on=<5->,above=of r4](r5){edge / path interventions};
+        \node[rung,fill=bubblegreen,visible on=<6->,above=of r5](r6){full-hypothesis tests};
+        \node[rung,fill=accentgreen!25,visible on=<7->,above=of r6](r7){\textbf{prediction of novel behavior}};
+        \draw[-{Stealth[length=2mm]},pagegray,line width=1pt]
+          ([xshift=-2.7cm]r1.west) -- ([xshift=-2.7cm]r7.west)
+          node[midway,rotate=90,above,font=\tiny]{stronger};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{bubble}\footnotesize \textbf{Faithful vs plausible.} A faithful
+      explanation reflects the real computation; a plausible one merely satisfies a
+      human. The field's characteristic failure is plausible-but-unfaithful stories
+      --- because evaluators grade on plausibility.\end{bubble}
+      \vspace{0.4em}
+      \footnotesize\textbf{Reflexive controls:} random-direction, untrained-model,
+      dumb-baseline (PCA/probe), multiple ablations \& seeds, held-out distribution.
+    \end{column}
+  \end{columns}
+  \citenote{Karvonen et al.\ SAEBench, \ax{2503.09532}; Sharkey et al.\ Open Problems in Mech.\ Interp., 2025.}
+\end{frame}
+
+% ----------------------------------------------------------------- Faithfulness quartet
+\begin{frame}{Four words to keep distinct}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Faithful} --- does the explanation
+        track the mechanism the model \emph{actually} uses?\end{bubble}
+      \vspace{0.4em}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Complete} --- does the circuit
+        capture \emph{most} of the behavior?
+        \[ \approx \frac{M_C - M_{\text{base}}}{M - M_{\text{base}}} \]\end{bubble}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Necessary} --- remove $C$: does
+        behavior degrade?\end{bubble}
+      \vspace{0.4em}
+      \begin{bubble}[boxgray]\footnotesize \textbf{Sufficient} --- keep only $C$:
+        does behavior remain?\end{bubble}
+      \vspace{0.4em}
+      \begin{bubble}\footnotesize A redundant mechanism is \emph{sufficient but not
+        necessary}; a component can be \emph{necessary but insufficient} alone.
+        Report both.\end{bubble}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================================================================= PART VI
+\lecturepart{VI}{Applications, Safety \& Critique}
+
+% ----------------------------------------------------------------- Applied/safety
+\begin{frame}{Applied interpretability \& safety}
+  \begin{itemize}[<+->]\small
+    \item \textbf{Auditing games} (Marks et al.\ 2025) --- hidden-objective model
+      organism; interp tools helped, \emph{but so did black-box \& training-data
+      analysis}. Not ``interp won.''
+    \item \textbf{Refusal direction} (Arditi et al.\ 2024) --- refusal is mediated
+      largely by \emph{one direction}; ablate it $\Rightarrow$ jailbreak. A concrete
+      dual-use result.
+    \item \textbf{Steering vectors} --- persona / emotion directions that causally
+      shift behavior; relevant to control \emph{and} model welfare.
+    \item \textbf{CoT faithfulness} --- models use hints they never mention;
+      backward-chaining dressed as forward reasoning. Direct hit on CoT-based oversight.
+    \item \textbf{Introspection} --- can models report internal states? Evidence is
+      mixed, context-sensitive, hard to separate from ordinary self-inference.
+  \end{itemize}
+  \citenote{Marks et al.\ Auditing Hidden Objectives, 2025; Arditi et al.\ Refusal direction, \ax{2406.11717}; Turpin et al.\ CoT, \ax{2305.04388}.}
+\end{frame}
+
+% ----------------------------------------------------------------- Understanding spectrum
+\begin{frame}{Does an LLM ``understand''? --- a mechanistic reframing}
+  \small
+  Beckmann \& Queloz (2025) argue the yes/no question is the wrong one. Interp
+  findings support treating understanding as a \emph{spectrum} with three tiers:
+  \vfill
+  \centering
+  \begin{tikzpicture}[node distance=3.5mm,
+    tier/.style={rounded corners=3pt,draw=jhublue,fill=jhublue!6,text=charcoal,
+      align=left,inner sep=7pt,text width=0.9\textwidth,font=\small}]
+    \node[tier,visible on=<2->] (t1)
+      {\textbf{1. Conceptual} --- \emph{features} as directions in latent space that
+       tie together diverse manifestations of one entity/property.
+       \hfill{\scriptsize\color{pagegray}(SAE features, ``Golden Gate'')}};
+    \node[tier,visible on=<3->,below=of t1] (t2)
+      {\textbf{2. State-of-the-world} --- learned \emph{contingent} links between
+       features; dynamically tracks how circumstances change.
+       \hfill{\scriptsize\color{pagegray}(entity tracking, board-game world models)}};
+    \node[tier,visible on=<4->,below=of t2,fill=bubblegreen,draw=accentgreen] (t3)
+      {\textbf{3. Principled} --- compact \emph{circuits} that connect facts
+       \emph{without} memorizing each one.
+       \hfill{\scriptsize\color{pagegray}(grokking modular addition, multi-step reasoning)}};
+  \end{tikzpicture}
+  \vfill
+  \citenote{Beckmann \& Queloz, \emph{Mechanistic Indicators of Understanding in LLMs}, \ax{2507.08017}.}
+\end{frame}
+
+\begin{frame}{The spectrum, honestly}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}[<+->]\small
+        \item The tiers map onto mechanisms we \emph{already study} in this course ---
+          it re-labels features / world-models / circuits as \emph{grades} of
+          understanding.
+        \item Higher tier $\Rightarrow$ less reliance on memorization, more
+          generalization. That is exactly what a faithful circuit buys you.
+        \item Caveat the authors stress: LLM understanding \emph{diverges} from
+          human cognition --- it exploits \emph{heterogeneous, parallel} mechanisms
+          rather than one coherent story.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \onslide<4->{\begin{bubble}\footnotesize
+        The payoff isn't ``AI understands / doesn't.'' It's a \textbf{comparative,
+        mechanistically grounded epistemology}: \emph{which} kind of understanding,
+        supported by \emph{which} circuit, and \emph{how} it differs from ours.
+      \end{bubble}}
+      \vspace{0.5em}
+      \onslide<5->{\begin{callout}\footnotesize
+        \textbf{Discussion prompt.} Pick a result from Parts III--IV. Which tier does
+        it evidence, and what would falsify that claim?
+      \end{callout}}
+    \end{column}
+  \end{columns}
+  \citenote{Beckmann \& Queloz 2025 --- a philosophy paper built \emph{on} interp evidence; good capstone reading.}
+\end{frame}
+
+% ----------------------------------------------------------------- Critiques
+\begin{frame}{Critiques \& open problems}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}[<+->]\small
+        \item \textbf{Proxy optimization} --- recon+sparsity $\neq$ causal relevance.
+        \item \textbf{Identifiability} --- maybe no unique ``true'' feature basis.
+        \item \textbf{Interpretability illusions} --- alignments found but not used.
+        \item \textbf{File drawer} --- published circuits are the ones that resolved.
+        \item \textbf{Completeness} --- best analyses explain \emph{part} of the loss.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}[<+->]\small
+        \item \textbf{Scale gap} --- most rigor is at GPT-2-small class.
+        \item \textbf{Human bottleneck} --- hand-labeling millions of features
+          doesn't scale; auto-labeling imports bias.
+        \item \textbf{Safety-washing} --- no current guarantee a model follows rules.
+      \end{itemize}
+      \vspace{0.4em}
+      \onslide<9->{\begin{bubble}\footnotesize Have a \emph{position} on ambitious vs pragmatic.
+        Either is defensible; having none is not.\end{bubble}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------- Answer pattern
+\begin{frame}{How to reason about \emph{any} interp method}
+  A discipline that separates ``does research'' from ``has read the papers'':
+  \vfill
+  \centering
+  \begin{tikzpicture}[node distance=3mm,
+    stepbox/.style={rounded corners=3pt,draw=jhublue,fill=jhublue!6,text=charcoal,
+      align=left,inner sep=6pt,text width=0.86\textwidth,font=\small}]
+    \node[stepbox,visible on=<1->] (s1) {\textbf{1. Definition} --- what mathematical operation does it perform?};
+    \node[stepbox,visible on=<2->,below=of s1] (s2) {\textbf{2. Claim} --- what does a positive result actually establish?};
+    \node[stepbox,visible on=<3->,below=of s2] (s3) {\textbf{3. Assumption} --- what must be true for that inference to hold?};
+    \node[stepbox,visible on=<4->,below=of s3] (s4) {\textbf{4. Failure mode} --- how could the result mislead?};
+    \node[stepbox,visible on=<5->,below=of s4,fill=bubblegreen,draw=accentgreen] (s5)
+      {\textbf{5. Causal follow-up} --- what intervention would strengthen the claim?};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ----------------------------------------------------------------- Takeaways
+\begin{frame}{Takeaways}
+  \begin{itemize}
+    \item The \textbf{residual stream} + linear decomposition is the lens for everything.
+    \item \textbf{Superposition} explains polysemanticity; \textbf{SAEs / transcoders}
+      try to undo it --- imperfectly.
+    \item \textbf{Causal interventions} beat correlation; state sufficiency vs
+      necessity honestly.
+    \item Grade explanations on \textbf{faithfulness}, not plausibility; the gold
+      standard is \emph{predicting novel behavior}.
+    \item The field is young, contested, and short on settled benchmarks --- that's
+      the opportunity.
+  \end{itemize}
+  \vfill
+  \begin{center}\color{jhublue}\textbf{Questions?}\end{center}
+\end{frame}
+
+\end{document}
